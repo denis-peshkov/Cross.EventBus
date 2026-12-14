@@ -4,9 +4,9 @@
 #
 # Publish set = package paths-filter only (Providers never match Contract/EventBus).
 # Breaking flags (not a global BREAKING.md alone):
-#   contract_breaking = Contract path + BREAKING.md → major cascade (all five)
-#   eventbus_breaking = EventBus path + BREAKING.md + !Contract → minor cascade (facade + leaves)
-#   leaf_breaking     = BREAKING.md + !Contract + !EventBus → minor on changed leaf only
+#   breaking_contract = Contract path + BREAKING.md → major cascade (all five)
+#   breaking_eventbus = EventBus path + BREAKING.md + !Contract → minor cascade (facade + leaves)
+#   breaking_leaf     = BREAKING.md + !Contract + !EventBus → minor on changed leaf only
 # Without BREAKING.md: patch only the packages whose paths changed.
 #
 # Prefer enabling either this workflow OR dotnet-multi-sync.yml, not both.
@@ -49,9 +49,9 @@ jobs:
       azure: ${{ steps.filter.outputs.azure }}
       iel: ${{ steps.filter.outputs.iel }}
       # Scoped breaking — BREAKING.md alone does not publish; wrong package cannot raise another's cascade.
-      contract_breaking: ${{ steps.filter.outputs.contract == 'true' && steps.filter.outputs.breaking_doc == 'true' }}
-      eventbus_breaking: ${{ steps.filter.outputs.eventbus == 'true' && steps.filter.outputs.contract != 'true' && steps.filter.outputs.breaking_doc == 'true' }}
-      leaf_breaking: ${{ steps.filter.outputs.breaking_doc == 'true' && steps.filter.outputs.contract != 'true' && steps.filter.outputs.eventbus != 'true' }}
+      breaking_contract: ${{ steps.filter.outputs.contract == 'true' && steps.filter.outputs.breaking_doc == 'true' }}
+      breaking_eventbus: ${{ steps.filter.outputs.eventbus == 'true' && steps.filter.outputs.contract != 'true' && steps.filter.outputs.breaking_doc == 'true' }}
+      breaking_leaf: ${{ steps.filter.outputs.breaking_doc == 'true' && steps.filter.outputs.contract != 'true' && steps.filter.outputs.eventbus != 'true' }}
     steps:
       - uses: actions/checkout@v5
       - uses: dorny/paths-filter@v4
@@ -94,6 +94,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # Disabling shallow clones is recommended for improving the relevancy of reporting
+          fetch-tags: true # Contract/v* tags drive corridor major for local feed
           # Avoid persisting GITHUB_TOKEN so tag push can authenticate as TAGTOKEN (admin ruleset bypass).
           persist-credentials: false
 
@@ -121,8 +122,70 @@ jobs:
         uses: gittools/actions/gitversion/execute@v4.7.0
         # defaults to configFilePath: GitVersion.yml (useConfigFile removed in v3+/v4)
 
+      # Local feed version = Contract major from tags (+1 if breaking_contract). Rewrites sibling
+      # PackageReference corridors in the working tree — no manual csproj corridor bumps.
+      # NuGet.config is gitignored — pass --source explicitly.
+      - name: Bootstrap sibling packages into local feed
+        env:
+          BREAKING_CONTRACT: ${{ needs.changes.outputs.breaking_contract }}
+          BREAKING_EVENTBUS: ${{ needs.changes.outputs.breaking_eventbus }}
+          BREAKING_LEAF: ${{ needs.changes.outputs.breaking_leaf }}
+        run: |
+          set -euo pipefail
+
+          echo "breaking_contract=${BREAKING_CONTRACT} breaking_eventbus=${BREAKING_EVENTBUS} breaking_leaf=${BREAKING_LEAF}"
+
+          git fetch --tags --force origin 2>/dev/null || git fetch --tags --force || true
+
+          # Highest major among Cross.EventBus.Contract/vM.m.p tags (default 1 when none).
+          current_major="$(
+            git tag -l 'Cross.EventBus.Contract/v*' \
+              | sed -n 's|^Cross\.EventBus\.Contract/v\([0-9][0-9]*\)\..*$|\1|p' \
+              | sort -n \
+              | tail -n1
+          )"
+          current_major="${current_major:-1}"
+
+          # Only Contract BREAKING opens the next major corridor for all sibling PackageReferences.
+          if [[ "${BREAKING_CONTRACT}" == "true" ]]; then
+            major=$((current_major + 1))
+          else
+            major="${current_major}"
+          fi
+
+          local_ver="${major}.0.0"
+          next_major=$((major + 1))
+          corridor="[${local_ver},${next_major}.0.0)"
+          echo "Contract tag major=${current_major} → local_ver=${local_ver} corridor=${corridor}"
+
+          # Align working-tree PackageReference ranges with the computed corridor (CI only; not committed).
+          while IFS= read -r -d '' csproj; do
+            perl -i -pe \
+              's/(PackageReference Include="Cross\.EventBus(?:\.Contract)?" Version=")[^"]+"/${1}'"${corridor}"'"/g' \
+              "$csproj"
+          done < <(find . -name '*.csproj' -print0)
+
+          mkdir -p artifacts/nuget
+          pack_local() {
+            local proj="$1"
+            local nuspec="$2"
+            dotnet restore "$proj" \
+              --source ./artifacts/nuget \
+              --source https://api.nuget.org/v3/index.json
+            dotnet build "$proj" --configuration "$BUILD_CONFIG" --no-restore -p:Version="$local_ver"
+            nuget pack "$nuspec" -Version "$local_ver" -OutputDirectory artifacts/nuget
+          }
+          pack_local Cross.EventBus.Contract/Cross.EventBus.Contract.csproj Cross.EventBus.Contract/config.nuspec
+          pack_local Cross.EventBus/Cross.EventBus.csproj Cross.EventBus/config.nuspec
+          pack_local Cross.EventBus.Providers.RabbitMQ/Cross.EventBus.Providers.RabbitMQ.csproj Cross.EventBus.Providers.RabbitMQ/config.nuspec
+          pack_local Cross.EventBus.Providers.AzureServiceBus/Cross.EventBus.Providers.AzureServiceBus.csproj Cross.EventBus.Providers.AzureServiceBus/config.nuspec
+          pack_local Cross.EventBus.IntegrationEventLog/Cross.EventBus.IntegrationEventLog.csproj Cross.EventBus.IntegrationEventLog/config.nuspec
+
       - name: Restore dependencies
-        run: dotnet restore
+        run: >
+          dotnet restore
+          --source ./artifacts/nuget
+          --source https://api.nuget.org/v3/index.json
 
       - name: Build
         run: >
@@ -184,7 +247,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.contract_breaking == 'true'
+      needs.changes.outputs.breaking_contract == 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -206,7 +269,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.contract_breaking == 'true'
+      needs.changes.outputs.breaking_contract == 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -228,7 +291,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.contract_breaking == 'true'
+      needs.changes.outputs.breaking_contract == 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -250,7 +313,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.contract_breaking == 'true'
+      needs.changes.outputs.breaking_contract == 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -272,7 +335,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.contract_breaking == 'true'
+      needs.changes.outputs.breaking_contract == 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -295,7 +358,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.eventbus_breaking == 'true'
+      needs.changes.outputs.breaking_eventbus == 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -317,7 +380,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.eventbus_breaking == 'true'
+      needs.changes.outputs.breaking_eventbus == 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -339,7 +402,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.eventbus_breaking == 'true'
+      needs.changes.outputs.breaking_eventbus == 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -361,7 +424,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.eventbus_breaking == 'true'
+      needs.changes.outputs.breaking_eventbus == 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -385,8 +448,8 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.rabbit == 'true' &&
-      needs.changes.outputs.contract_breaking != 'true' &&
-      needs.changes.outputs.eventbus_breaking != 'true'
+      needs.changes.outputs.breaking_contract != 'true' &&
+      needs.changes.outputs.breaking_eventbus != 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -399,7 +462,7 @@ jobs:
           package_id: Cross.EventBus.Providers.RabbitMQ
           nuspec: Cross.EventBus.Providers.RabbitMQ/config.nuspec
           tag_prefix: Cross.EventBus.Providers.RabbitMQ/v
-          bump: ${{ needs.changes.outputs.leaf_breaking == 'true' && 'minor' || 'patch' }}
+          bump: ${{ needs.changes.outputs.breaking_leaf == 'true' && 'minor' || 'patch' }}
           artifact_name: build-binaries
 
   publish-azure:
@@ -409,8 +472,8 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.azure == 'true' &&
-      needs.changes.outputs.contract_breaking != 'true' &&
-      needs.changes.outputs.eventbus_breaking != 'true'
+      needs.changes.outputs.breaking_contract != 'true' &&
+      needs.changes.outputs.breaking_eventbus != 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -423,7 +486,7 @@ jobs:
           package_id: Cross.EventBus.Providers.AzureServiceBus
           nuspec: Cross.EventBus.Providers.AzureServiceBus/config.nuspec
           tag_prefix: Cross.EventBus.Providers.AzureServiceBus/v
-          bump: ${{ needs.changes.outputs.leaf_breaking == 'true' && 'minor' || 'patch' }}
+          bump: ${{ needs.changes.outputs.breaking_leaf == 'true' && 'minor' || 'patch' }}
           artifact_name: build-binaries
 
   publish-iel:
@@ -433,8 +496,8 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.iel == 'true' &&
-      needs.changes.outputs.contract_breaking != 'true' &&
-      needs.changes.outputs.eventbus_breaking != 'true'
+      needs.changes.outputs.breaking_contract != 'true' &&
+      needs.changes.outputs.breaking_eventbus != 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -447,7 +510,7 @@ jobs:
           package_id: Cross.EventBus.IntegrationEventLog
           nuspec: Cross.EventBus.IntegrationEventLog/config.nuspec
           tag_prefix: Cross.EventBus.IntegrationEventLog/v
-          bump: ${{ needs.changes.outputs.leaf_breaking == 'true' && 'minor' || 'patch' }}
+          bump: ${{ needs.changes.outputs.breaking_leaf == 'true' && 'minor' || 'patch' }}
           artifact_name: build-binaries
 
   # ---- Non-breaking Contract / EventBus only ----
@@ -458,7 +521,7 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.contract == 'true' &&
-      needs.changes.outputs.contract_breaking != 'true'
+      needs.changes.outputs.breaking_contract != 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -481,8 +544,8 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.eventbus == 'true' &&
-      needs.changes.outputs.contract_breaking != 'true' &&
-      needs.changes.outputs.eventbus_breaking != 'true'
+      needs.changes.outputs.breaking_contract != 'true' &&
+      needs.changes.outputs.breaking_eventbus != 'true'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
