@@ -2,10 +2,12 @@
 #
 # Sibling corridors in *.csproj: [1.0.0,2.0.0) (raise floor/ceiling when Contract major moves).
 #
-# Cascade (separate jobs / conditions):
-#   Contract + BREAKING → major, all five packages
-#   EventBus + BREAKING → minor, EventBus + Providers.* + IEL
-#   Provider/IEL only   → patch (or minor if BREAKING), that package only
+# Publish set = package paths-filter only (Providers never match Contract/EventBus).
+# Breaking flags (not a global BREAKING.md alone):
+#   contract_breaking = Contract path + BREAKING.md → major cascade (all five)
+#   eventbus_breaking = EventBus path + BREAKING.md + !Contract → minor cascade (facade + leaves)
+#   leaf_breaking     = BREAKING.md + !Contract + !EventBus → minor on changed leaf only
+# Without BREAKING.md: patch only the packages whose paths changed.
 #
 # Prefer enabling either this workflow OR dotnet-multi-sync.yml, not both.
 name: .NET (multi-async)
@@ -32,8 +34,6 @@ on:
 env:
   BUILD_CONFIG: 'Release'
   SOLUTION: 'Cross.EventBus.slnx'
-  COMMIT_MSG: ${{ github.event.head_commit.message || '' }}
-  PR_TITLE: ${{ github.event.pull_request.title || '' }}
 
 jobs:
   changes:
@@ -48,7 +48,10 @@ jobs:
       rabbit: ${{ steps.filter.outputs.rabbit }}
       azure: ${{ steps.filter.outputs.azure }}
       iel: ${{ steps.filter.outputs.iel }}
-      breaking_doc: ${{ steps.filter.outputs.breaking_doc }}
+      # Scoped breaking — BREAKING.md alone does not publish; wrong package cannot raise another's cascade.
+      contract_breaking: ${{ steps.filter.outputs.contract == 'true' && steps.filter.outputs.breaking_doc == 'true' }}
+      eventbus_breaking: ${{ steps.filter.outputs.eventbus == 'true' && steps.filter.outputs.contract != 'true' && steps.filter.outputs.breaking_doc == 'true' }}
+      leaf_breaking: ${{ steps.filter.outputs.breaking_doc == 'true' && steps.filter.outputs.contract != 'true' && steps.filter.outputs.eventbus != 'true' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -61,6 +64,11 @@ jobs:
             eventbus:
               - 'Cross.EventBus/**'
               - 'Cross.EventBus.Tests/**'
+              # Guard against accidental prefix overlap with sibling package folders.
+              - '!Cross.EventBus.Contract/**'
+              - '!Cross.EventBus.Providers.RabbitMQ/**'
+              - '!Cross.EventBus.Providers.AzureServiceBus/**'
+              - '!Cross.EventBus.IntegrationEventLog/**'
             rabbit:
               - 'Cross.EventBus.Providers.RabbitMQ/**'
               - 'Cross.EventBus.Providers.RabbitMQ.Tests/**'
@@ -176,12 +184,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.contract == 'true' &&
-      (
-        contains(env.PR_TITLE, 'BREAKING:') ||
-        contains(env.COMMIT_MSG, 'BREAKING:') ||
-        needs.changes.outputs.breaking_doc == 'true'
-      )
+      needs.changes.outputs.contract_breaking == 'true'
     uses: ./.github/workflows/dotnet-multi-async-package.yml
     with:
       package_id: Cross.EventBus.Contract
@@ -197,12 +200,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.contract == 'true' &&
-      (
-        contains(env.PR_TITLE, 'BREAKING:') ||
-        contains(env.COMMIT_MSG, 'BREAKING:') ||
-        needs.changes.outputs.breaking_doc == 'true'
-      )
+      needs.changes.outputs.contract_breaking == 'true'
     uses: ./.github/workflows/dotnet-multi-async-package.yml
     with:
       package_id: Cross.EventBus
@@ -218,12 +216,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.contract == 'true' &&
-      (
-        contains(env.PR_TITLE, 'BREAKING:') ||
-        contains(env.COMMIT_MSG, 'BREAKING:') ||
-        needs.changes.outputs.breaking_doc == 'true'
-      )
+      needs.changes.outputs.contract_breaking == 'true'
     uses: ./.github/workflows/dotnet-multi-async-package.yml
     with:
       package_id: Cross.EventBus.Providers.RabbitMQ
@@ -239,12 +232,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.contract == 'true' &&
-      (
-        contains(env.PR_TITLE, 'BREAKING:') ||
-        contains(env.COMMIT_MSG, 'BREAKING:') ||
-        needs.changes.outputs.breaking_doc == 'true'
-      )
+      needs.changes.outputs.contract_breaking == 'true'
     uses: ./.github/workflows/dotnet-multi-async-package.yml
     with:
       package_id: Cross.EventBus.Providers.AzureServiceBus
@@ -260,12 +248,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.contract == 'true' &&
-      (
-        contains(env.PR_TITLE, 'BREAKING:') ||
-        contains(env.COMMIT_MSG, 'BREAKING:') ||
-        needs.changes.outputs.breaking_doc == 'true'
-      )
+      needs.changes.outputs.contract_breaking == 'true'
     uses: ./.github/workflows/dotnet-multi-async-package.yml
     with:
       package_id: Cross.EventBus.IntegrationEventLog
@@ -282,13 +265,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.eventbus == 'true' &&
-      needs.changes.outputs.contract != 'true' &&
-      (
-        contains(env.PR_TITLE, 'BREAKING:') ||
-        contains(env.COMMIT_MSG, 'BREAKING:') ||
-        needs.changes.outputs.breaking_doc == 'true'
-      )
+      needs.changes.outputs.eventbus_breaking == 'true'
     uses: ./.github/workflows/dotnet-multi-async-package.yml
     with:
       package_id: Cross.EventBus
@@ -304,13 +281,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.eventbus == 'true' &&
-      needs.changes.outputs.contract != 'true' &&
-      (
-        contains(env.PR_TITLE, 'BREAKING:') ||
-        contains(env.COMMIT_MSG, 'BREAKING:') ||
-        needs.changes.outputs.breaking_doc == 'true'
-      )
+      needs.changes.outputs.eventbus_breaking == 'true'
     uses: ./.github/workflows/dotnet-multi-async-package.yml
     with:
       package_id: Cross.EventBus.Providers.RabbitMQ
@@ -326,13 +297,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.eventbus == 'true' &&
-      needs.changes.outputs.contract != 'true' &&
-      (
-        contains(env.PR_TITLE, 'BREAKING:') ||
-        contains(env.COMMIT_MSG, 'BREAKING:') ||
-        needs.changes.outputs.breaking_doc == 'true'
-      )
+      needs.changes.outputs.eventbus_breaking == 'true'
     uses: ./.github/workflows/dotnet-multi-async-package.yml
     with:
       package_id: Cross.EventBus.Providers.AzureServiceBus
@@ -348,13 +313,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.eventbus == 'true' &&
-      needs.changes.outputs.contract != 'true' &&
-      (
-        contains(env.PR_TITLE, 'BREAKING:') ||
-        contains(env.COMMIT_MSG, 'BREAKING:') ||
-        needs.changes.outputs.breaking_doc == 'true'
-      )
+      needs.changes.outputs.eventbus_breaking == 'true'
     uses: ./.github/workflows/dotnet-multi-async-package.yml
     with:
       package_id: Cross.EventBus.IntegrationEventLog
@@ -372,29 +331,14 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.rabbit == 'true' &&
-      !(
-        needs.changes.outputs.contract == 'true' &&
-        (
-          contains(env.PR_TITLE, 'BREAKING:') ||
-          contains(env.COMMIT_MSG, 'BREAKING:') ||
-          needs.changes.outputs.breaking_doc == 'true'
-        )
-      ) &&
-      !(
-        needs.changes.outputs.eventbus == 'true' &&
-        needs.changes.outputs.contract != 'true' &&
-        (
-          contains(env.PR_TITLE, 'BREAKING:') ||
-          contains(env.COMMIT_MSG, 'BREAKING:') ||
-          needs.changes.outputs.breaking_doc == 'true'
-        )
-      )
+      needs.changes.outputs.contract_breaking != 'true' &&
+      needs.changes.outputs.eventbus_breaking != 'true'
     uses: ./.github/workflows/dotnet-multi-async-package.yml
     with:
       package_id: Cross.EventBus.Providers.RabbitMQ
       nuspec: Cross.EventBus.Providers.RabbitMQ/config.nuspec
       tag_prefix: Cross.EventBus.Providers.RabbitMQ/v
-      bump: ${{ (contains(env.PR_TITLE, 'BREAKING:') || contains(env.COMMIT_MSG, 'BREAKING:') || needs.changes.outputs.breaking_doc == 'true') && 'minor' || 'patch' }}
+      bump: ${{ needs.changes.outputs.leaf_breaking == 'true' && 'minor' || 'patch' }}
       artifact_name: build-binaries
     secrets: inherit
 
@@ -405,29 +349,14 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.azure == 'true' &&
-      !(
-        needs.changes.outputs.contract == 'true' &&
-        (
-          contains(env.PR_TITLE, 'BREAKING:') ||
-          contains(env.COMMIT_MSG, 'BREAKING:') ||
-          needs.changes.outputs.breaking_doc == 'true'
-        )
-      ) &&
-      !(
-        needs.changes.outputs.eventbus == 'true' &&
-        needs.changes.outputs.contract != 'true' &&
-        (
-          contains(env.PR_TITLE, 'BREAKING:') ||
-          contains(env.COMMIT_MSG, 'BREAKING:') ||
-          needs.changes.outputs.breaking_doc == 'true'
-        )
-      )
+      needs.changes.outputs.contract_breaking != 'true' &&
+      needs.changes.outputs.eventbus_breaking != 'true'
     uses: ./.github/workflows/dotnet-multi-async-package.yml
     with:
       package_id: Cross.EventBus.Providers.AzureServiceBus
       nuspec: Cross.EventBus.Providers.AzureServiceBus/config.nuspec
       tag_prefix: Cross.EventBus.Providers.AzureServiceBus/v
-      bump: ${{ (contains(env.PR_TITLE, 'BREAKING:') || contains(env.COMMIT_MSG, 'BREAKING:') || needs.changes.outputs.breaking_doc == 'true') && 'minor' || 'patch' }}
+      bump: ${{ needs.changes.outputs.leaf_breaking == 'true' && 'minor' || 'patch' }}
       artifact_name: build-binaries
     secrets: inherit
 
@@ -438,29 +367,14 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.iel == 'true' &&
-      !(
-        needs.changes.outputs.contract == 'true' &&
-        (
-          contains(env.PR_TITLE, 'BREAKING:') ||
-          contains(env.COMMIT_MSG, 'BREAKING:') ||
-          needs.changes.outputs.breaking_doc == 'true'
-        )
-      ) &&
-      !(
-        needs.changes.outputs.eventbus == 'true' &&
-        needs.changes.outputs.contract != 'true' &&
-        (
-          contains(env.PR_TITLE, 'BREAKING:') ||
-          contains(env.COMMIT_MSG, 'BREAKING:') ||
-          needs.changes.outputs.breaking_doc == 'true'
-        )
-      )
+      needs.changes.outputs.contract_breaking != 'true' &&
+      needs.changes.outputs.eventbus_breaking != 'true'
     uses: ./.github/workflows/dotnet-multi-async-package.yml
     with:
       package_id: Cross.EventBus.IntegrationEventLog
       nuspec: Cross.EventBus.IntegrationEventLog/config.nuspec
       tag_prefix: Cross.EventBus.IntegrationEventLog/v
-      bump: ${{ (contains(env.PR_TITLE, 'BREAKING:') || contains(env.COMMIT_MSG, 'BREAKING:') || needs.changes.outputs.breaking_doc == 'true') && 'minor' || 'patch' }}
+      bump: ${{ needs.changes.outputs.leaf_breaking == 'true' && 'minor' || 'patch' }}
       artifact_name: build-binaries
     secrets: inherit
 
@@ -472,11 +386,7 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.contract == 'true' &&
-      !(
-        contains(env.PR_TITLE, 'BREAKING:') ||
-        contains(env.COMMIT_MSG, 'BREAKING:') ||
-        needs.changes.outputs.breaking_doc == 'true'
-      )
+      needs.changes.outputs.contract_breaking != 'true'
     uses: ./.github/workflows/dotnet-multi-async-package.yml
     with:
       package_id: Cross.EventBus.Contract
@@ -493,11 +403,8 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.eventbus == 'true' &&
-      !(
-        contains(env.PR_TITLE, 'BREAKING:') ||
-        contains(env.COMMIT_MSG, 'BREAKING:') ||
-        needs.changes.outputs.breaking_doc == 'true'
-      )
+      needs.changes.outputs.contract_breaking != 'true' &&
+      needs.changes.outputs.eventbus_breaking != 'true'
     uses: ./.github/workflows/dotnet-multi-async-package.yml
     with:
       package_id: Cross.EventBus
