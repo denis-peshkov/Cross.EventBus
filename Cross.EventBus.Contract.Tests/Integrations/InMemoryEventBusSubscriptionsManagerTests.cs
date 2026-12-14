@@ -112,4 +112,27 @@ public class InMemoryEventBusSubscriptionsManagerTests
         manager.IsEmpty.Should().BeTrue();
         manager.HasSubscriptionsForEvent<TestIntegrationEvent>().Should().BeFalse();
     }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void Remove_Dynamic_Subscription_Should_Unregister_Handler()
+    {
+        const string eventName = "CustomDynamicEvent";
+        var manager = new InMemoryEventBusSubscriptionsManager();
+        manager.AddDynamicSubscription<TestDynamicIntegrationEventHandler>(eventName);
+
+        manager.RemoveDynamicSubscription<TestDynamicIntegrationEventHandler>(eventName);
+
+        manager.HasSubscriptionsForEvent(eventName).Should().BeFalse();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void GetEventTypeByName_ShouldReturnNull_WhenUnknown()
+    {
+        var manager = new InMemoryEventBusSubscriptionsManager();
+
+        manager.GetEventTypeByName("Missing").Should().BeNull();
+    }
 }
+

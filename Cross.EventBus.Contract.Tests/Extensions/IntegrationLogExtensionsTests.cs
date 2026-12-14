@@ -78,4 +78,26 @@ public class IntegrationLogExtensionsTests
                 It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
             Times.Exactly(2));
     }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void PrivateIntegrationLog_WithoutException_ShouldForward()
+    {
+        var method = typeof(IntegrationLogExtensions)
+            .GetMethods(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)
+            .Single(m => m.Name == "IntegrationLog"
+                && m.GetParameters().Length == 5
+                && m.GetParameters()[3].ParameterType == typeof(string));
+
+        method.Invoke(null, new object?[] { _logger.Object, _integrationEvent, LogLevel.Debug, "private {Arg}", new object?[] { 1 } });
+
+        _logger.Verify(
+            x => x.Log(
+                LogLevel.Debug,
+                It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(),
+                It.IsAny<Exception>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.AtLeastOnce);
+    }
 }

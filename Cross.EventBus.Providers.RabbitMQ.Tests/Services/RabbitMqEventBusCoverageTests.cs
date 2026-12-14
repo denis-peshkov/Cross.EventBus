@@ -1,0 +1,153 @@
+﻿namespace Cross.EventBus.Providers.RabbitMQ.Tests.Services;
+
+[TestFixture]
+public class RabbitMqEventBusCoverageTests
+{
+    private Mock<IRabbitMqPersistentConnection> _connection = null!;
+    private Mock<IModel> _channel = null!;
+    private Mock<IBasicProperties> _properties = null!;
+    private Mock<ILogger<RabbitMqEventBus>> _logger = null!;
+    private InMemoryEventBusSubscriptionsManager _subsManager = null!;
+    private ServiceProvider _provider = null!;
+    private RabbitMqEventBus _bus = null!;
+
+    [SetUp]
+    public void SetUp()
+    {
+        _connection = new Mock<IRabbitMqPersistentConnection>();
+        _channel = new Mock<IModel>();
+        _properties = new Mock<IBasicProperties>();
+        _logger = new Mock<ILogger<RabbitMqEventBus>>();
+        _logger.Setup(x => x.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+        _subsManager = new InMemoryEventBusSubscriptionsManager();
+
+        _connection.SetupGet(x => x.IsConnected).Returns(true);
+        _connection.Setup(x => x.TryConnect()).Returns(true);
+        _connection.Setup(x => x.CreateChannel()).Returns(_channel.Object);
+        _channel.Setup(x => x.CreateBasicProperties()).Returns(_properties.Object);
+
+        var services = new ServiceCollection();
+        // no handlers registered — ProcessEvent should early-return when handler is null
+        _provider = services.BuildServiceProvider();
+
+        _bus = new RabbitMqEventBus(
+            _connection.Object,
+            _logger.Object,
+            _provider.GetRequiredService<IServiceScopeFactory>(),
+            _subsManager,
+            serviceName: "orders",
+            retryCount: 2);
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _bus.Dispose();
+        _provider.Dispose();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task PublishAsync_ShouldRetry_WhenBrokerUnreachableThenSucceeds()
+    {
+        _connection
+            .SetupSequence(x => x.CreateChannel())
+            .Throws(new BrokerUnreachableException(new Exception("down")))
+            .Returns(_channel.Object);
+
+        await _bus.PublishAsync(new TestIntegrationEvent());
+
+        _channel.Verify(
+            x => x.BasicPublish(
+                nameof(TestIntegrationEvent),
+                nameof(TestIntegrationEvent),
+                true,
+                _properties.Object,
+                It.IsAny<ReadOnlyMemory<byte>>()),
+            Times.Once);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task ProcessEventAsync_ShouldSkip_WhenTypedHandlerNotRegistered()
+    {
+        _subsManager.AddSubscription<TestIntegrationEvent, TestIntegrationEventHandler>();
+        var json = System.Text.Json.JsonSerializer.Serialize(new TestIntegrationEvent());
+
+        await InvokeProcessEventAsync(nameof(TestIntegrationEvent), json);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task ProcessEventAsync_ShouldSkip_WhenDynamicHandlerNotRegistered()
+    {
+        _subsManager.AddDynamicSubscription<MissingDynamicHandler>(nameof(TestIntegrationEvent));
+
+        await InvokeProcessEventAsync(nameof(TestIntegrationEvent), """{"ok":true}""");
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task SubscribeAsync_ShouldTryConnect_WhenDisconnected()
+    {
+        _connection.SetupSequence(x => x.IsConnected).Returns(false).Returns(true).Returns(true).Returns(true);
+
+        await _bus.SubscribeAsync<TestIntegrationEvent, TestIntegrationEventHandler>();
+
+        _connection.Verify(x => x.TryConnect(), Times.AtLeastOnce);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task ConsumerReceived_ShouldAck_WhenProcessThrows()
+    {
+        _subsManager.AddSubscription<TestIntegrationEvent, TestIntegrationEventHandler>();
+        var consumer = new AsyncEventingBasicConsumer(_channel.Object);
+        // invalid JSON for typed handler path after subscribe key exists
+        var args = new BasicDeliverEventArgs(
+            "ctag",
+            7,
+            false,
+            nameof(TestIntegrationEvent),
+            nameof(TestIntegrationEvent),
+            _properties.Object,
+            System.Text.Encoding.UTF8.GetBytes("not-json"));
+
+        await InvokeConsumerReceived(consumer, args);
+
+        _channel.Verify(x => x.BasicAck(7, false), Times.Once);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task Unsubscribe_ShouldTryConnect_WhenDisconnectedOnEventRemoved()
+    {
+        await _bus.SubscribeAsync<TestIntegrationEvent, TestIntegrationEventHandler>();
+        _connection.SetupGet(x => x.IsConnected).Returns(false);
+
+        await _bus.UnsubscribeAsync<TestIntegrationEvent, TestIntegrationEventHandler>();
+
+        _connection.Verify(x => x.TryConnect(), Times.AtLeastOnce);
+    }
+
+    private Task InvokeProcessEventAsync(string eventName, string message)
+    {
+        var method = typeof(RabbitMqEventBus).GetMethod(
+            "ProcessEventAsync",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        return (Task)method!.Invoke(_bus, new object[] { eventName, message })!;
+    }
+
+    private Task InvokeConsumerReceived(object sender, BasicDeliverEventArgs args)
+    {
+        var method = typeof(RabbitMqEventBus).GetMethod(
+            "Consumer_Received",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        return (Task)method!.Invoke(_bus, new object[] { sender, args })!;
+    }
+
+    private sealed class MissingDynamicHandler : IDynamicIntegrationEventHandler
+    {
+        public Task Handle(dynamic eventData) => Task.CompletedTask;
+    }
+}
