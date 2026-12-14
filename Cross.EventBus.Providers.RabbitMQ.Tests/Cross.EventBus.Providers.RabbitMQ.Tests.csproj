@@ -15,30 +15,36 @@
   <PropertyGroup Condition="'$(TargetFramework)' == 'net7.0'">
     <MicrosoftNETTestSdkVersion>17.13.0</MicrosoftNETTestSdkVersion>
     <MicrosoftEntityFrameworkCoreVersion>7.0.20</MicrosoftEntityFrameworkCoreVersion>
+    <MicrosoftExtConfigurationVersion>8.0.0</MicrosoftExtConfigurationVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
     <MicrosoftNETTestSdkVersion>17.14.1</MicrosoftNETTestSdkVersion>
     <MicrosoftEntityFrameworkCoreVersion>8.0.34</MicrosoftEntityFrameworkCoreVersion>
+    <MicrosoftExtConfigurationVersion>8.0.0</MicrosoftExtConfigurationVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net9.0'">
     <MicrosoftNETTestSdkVersion>17.14.1</MicrosoftNETTestSdkVersion>
     <MicrosoftEntityFrameworkCoreVersion>9.0.23</MicrosoftEntityFrameworkCoreVersion>
+    <MicrosoftExtConfigurationVersion>9.0.23</MicrosoftExtConfigurationVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <MicrosoftNETTestSdkVersion>17.14.1</MicrosoftNETTestSdkVersion>
     <MicrosoftEntityFrameworkCoreVersion>10.0.16</MicrosoftEntityFrameworkCoreVersion>
+    <MicrosoftExtConfigurationVersion>10.0.16</MicrosoftExtConfigurationVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0'">
     <MicrosoftNETTestSdkVersion>17.14.1</MicrosoftNETTestSdkVersion>
     <MicrosoftEntityFrameworkCoreVersion>11.0.1</MicrosoftEntityFrameworkCoreVersion>
+    <MicrosoftExtConfigurationVersion>11.0.1</MicrosoftExtConfigurationVersion>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Cross.EventBus.Contract" Version="[1.0.0,2.0.0)" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" Version="$(MicrosoftExtConfigurationVersion)" />
 
     <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="$(MicrosoftEntityFrameworkCoreVersion)" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="$(MicrosoftNETTestSdkVersion)" />
