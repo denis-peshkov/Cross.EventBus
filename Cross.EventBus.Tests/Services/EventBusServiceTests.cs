@@ -77,6 +77,28 @@ public class EventBusServiceTests
             Times.Once);
     }
 
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task SubscribeDynamicAsync_ShouldDelegateToTransport()
+    {
+        await _eventBusService.SubscribeDynamicAsync<TestDynamicHandler>("OrderCreated");
+
+        _transportMock.Verify(
+            x => x.SubscribeDynamicAsync<TestDynamicHandler>("OrderCreated"),
+            Times.Once);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task UnsubscribeDynamicAsync_ShouldDelegateToTransport()
+    {
+        await _eventBusService.UnsubscribeDynamicAsync<TestDynamicHandler>("OrderCreated");
+
+        _transportMock.Verify(
+            x => x.UnsubscribeDynamicAsync<TestDynamicHandler>("OrderCreated"),
+            Times.Once);
+    }
+
     private sealed class TestIntegrationEventEnricher : IIntegrationEventEnricher
     {
         public void Enrich(IntegrationEvent integrationEvent)
@@ -88,5 +110,10 @@ public class EventBusServiceTests
     private sealed class TestQueueIntegrationEventHandler : IIntegrationEventHandler<TestQueueIntegrationEvent>
     {
         public Task Handle(TestQueueIntegrationEvent ev) => Task.CompletedTask;
+    }
+
+    private sealed class TestDynamicHandler : IDynamicIntegrationEventHandler
+    {
+        public Task Handle(dynamic eventData) => Task.CompletedTask;
     }
 }
