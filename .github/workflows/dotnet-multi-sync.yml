@@ -136,8 +136,8 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
-      - name: Update nuspec version
-        uses: denis-peshkov/update-nuspec-action@v2
+      - name: Update nuspec dependencies
+        uses: denis-peshkov/update-nuspec-action@v3
 
       - name: Nuget Pack
         run: |

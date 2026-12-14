@@ -175,7 +175,7 @@ jobs:
 
       # Fill nuspec <dependencies> from csproj before bootstrap pack (committed nuspecs stay empty).
       - name: Update nuspec dependencies
-        uses: denis-peshkov/update-nuspec-action@v2
+        uses: denis-peshkov/update-nuspec-action@v3
 
       - name: Bootstrap sibling packages into local feed
         env:
@@ -248,8 +248,8 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
-      - name: Update nuspec version
-        uses: denis-peshkov/update-nuspec-action@v2
+      - name: Update nuspec dependencies
+        uses: denis-peshkov/update-nuspec-action@v3
 
       - uses: actions/upload-artifact@v4
         with:
