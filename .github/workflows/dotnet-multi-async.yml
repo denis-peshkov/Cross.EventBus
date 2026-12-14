@@ -195,19 +195,19 @@ jobs:
 
 
       - name: Build
-        run: >
-          dotnet build ${{ env.SOLUTION }} -c ${{ env.BUILD_CONFIG }} --no-restore
-            -p:Configuration=${{ env.BUILD_CONFIG }}
-            -p:Version=${GitVersion_SemVer}
-            -p:AssemblyVersion=${GitVersion_AssemblySemVer}
-            -p:FileVersion=${GitVersion_AssemblySemFileVer}
-            -p:InformationalVersion=${GitVersion_InformationalVersion}
-            -p:Company="Denis Peshkov"
-            -p:Product="Cross.EventBus"
-            -p:Description="${{ env.ASSEMBLY_DESCRIPTION }}"
-            -p:RepositoryUrl="https://github.com/denis-peshkov/Cross.EventBus.git"
-            -p:RepositoryType=git
-            -p:CLSCompliant=true
+        run: |
+          dotnet build ${{ env.SOLUTION }} -c ${{ env.BUILD_CONFIG }} --no-restore \
+            -p:Configuration=${{ env.BUILD_CONFIG }} \
+            -p:Version=${GitVersion_SemVer} \
+            -p:AssemblyVersion=${GitVersion_AssemblySemVer} \
+            -p:FileVersion=${GitVersion_AssemblySemFileVer} \
+            -p:InformationalVersion=${GitVersion_InformationalVersion} \
+            -p:Company="Denis Peshkov" \
+            -p:Product="Cross.EventBus" \
+            -p:Description="${{ env.ASSEMBLY_DESCRIPTION }}" \
+            -p:RepositoryUrl="https://github.com/denis-peshkov/Cross.EventBus.git" \
+            -p:RepositoryType=git \
+            -p:CLSCompliant=true \
             -p:NeutralLanguage=en
 
       - name: Run tests
