@@ -407,3 +407,4 @@ FodyWeavers.xsd
 .tmp-*
 *.slnx.DotSettings
 /NuGet.config
+.nuget-packages-tmp

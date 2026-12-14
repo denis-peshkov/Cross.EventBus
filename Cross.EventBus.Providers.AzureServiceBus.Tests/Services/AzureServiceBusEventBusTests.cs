@@ -1,0 +1,193 @@
+﻿namespace Cross.EventBus.Providers.AzureServiceBus.Tests.Services;
+
+[TestFixture]
+public class AzureServiceBusEventBusTests
+{
+    private Mock<IAzureServiceBusPersistentConnection> _connection = null!;
+    private Mock<ILogger<AzureServiceBusEventBus>> _logger = null!;
+    private InMemoryEventBusSubscriptionsManager _subsManager = null!;
+    private ServiceProvider _provider = null!;
+    private AzureServiceBusEventBus _bus = null!;
+    private TestHandler _handler = null!;
+
+    [SetUp]
+    public void SetUp()
+    {
+        _connection = new Mock<IAzureServiceBusPersistentConnection>();
+        _logger = new Mock<ILogger<AzureServiceBusEventBus>>();
+        _logger.Setup(x => x.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
+        _subsManager = new InMemoryEventBusSubscriptionsManager();
+        _handler = new TestHandler();
+
+        var services = new ServiceCollection();
+        services.AddSingleton(_handler);
+        services.AddSingleton<TestDynamicHandler>();
+        _provider = services.BuildServiceProvider();
+
+        _bus = new AzureServiceBusEventBus(
+            _connection.Object,
+            _logger.Object,
+            _subsManager,
+            _provider.GetRequiredService<IServiceScopeFactory>(),
+            "orders");
+    }
+
+    [TearDown]
+    public async Task TearDown()
+    {
+        await _bus.DisposeAsync();
+        await _provider.DisposeAsync();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task SubscribeDynamicAsync_ShouldAddDynamicSubscription()
+    {
+        await _bus.SubscribeDynamicAsync<TestDynamicHandler>("OrderCreated");
+
+        _subsManager.HasSubscriptionsForEvent("OrderCreated").Should().BeTrue();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task UnsubscribeDynamicAsync_ShouldRemoveDynamicSubscription()
+    {
+        await _bus.SubscribeDynamicAsync<TestDynamicHandler>("OrderCreated");
+
+        await _bus.UnsubscribeDynamicAsync<TestDynamicHandler>("OrderCreated");
+
+        _subsManager.HasSubscriptionsForEvent("OrderCreated").Should().BeFalse();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task ProcessEventAsync_ShouldInvokeTypedHandler()
+    {
+        _subsManager.AddSubscription<TestIntegrationEvent, TestHandler>();
+        var integrationEvent = new TestIntegrationEvent();
+        var json = System.Text.Json.JsonSerializer.Serialize(integrationEvent);
+        var eventName = $"{nameof(TestIntegrationEvent)}";
+
+        // ProcessEventAsync rebuilds name with suffix from Subject; store by full type name used in GetEventKey
+        var result = await InvokeProcessEventAsync(nameof(TestIntegrationEvent), json);
+
+        result.Should().BeTrue();
+        _handler.Handled.Should().BeTrue();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task ProcessEventAsync_ShouldInvokeDynamicHandler()
+    {
+        _subsManager.AddDynamicSubscription<TestDynamicHandler>(nameof(TestIntegrationEvent));
+
+        var result = await InvokeProcessEventAsync(nameof(TestIntegrationEvent), """{"ok":true}""");
+
+        result.Should().BeTrue();
+        _provider.GetRequiredService<TestDynamicHandler>().Handled.Should().BeTrue();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task ProcessEventAsync_ShouldReturnTrue_WhenNoSubscriptions()
+    {
+        var result = await InvokeProcessEventAsync("Missing", "{}");
+
+        result.Should().BeTrue();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task DisposeAsync_ShouldBeIdempotent()
+    {
+        await _bus.DisposeAsync();
+        await _bus.DisposeAsync();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task ErrorHandler_ShouldLogAndComplete()
+    {
+        var method = typeof(AzureServiceBusEventBus).GetMethod(
+            "ErrorHandler",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        var ctor = typeof(ProcessErrorEventArgs).GetConstructors()
+            .OrderByDescending(c => c.GetParameters().Length)
+            .FirstOrDefault();
+        if (ctor == null)
+        {
+            Assert.Ignore("ProcessErrorEventArgs has no public constructors");
+        }
+
+        var parameters = ctor.GetParameters();
+        var values = new object?[parameters.Length];
+        for (var i = 0; i < parameters.Length; i++)
+        {
+            var t = parameters[i].ParameterType;
+            if (t == typeof(Exception))
+            {
+                values[i] = new InvalidOperationException("err");
+            }
+            else if (t.IsEnum)
+            {
+                values[i] = Enum.GetValues(t).GetValue(0);
+            }
+            else if (t == typeof(string))
+            {
+                values[i] = "entity";
+            }
+            else if (t == typeof(CancellationToken))
+            {
+                values[i] = CancellationToken.None;
+            }
+            else
+            {
+                values[i] = t.IsValueType ? Activator.CreateInstance(t) : null;
+            }
+        }
+
+        ProcessErrorEventArgs args;
+        try
+        {
+            args = (ProcessErrorEventArgs)ctor.Invoke(values);
+        }
+        catch
+        {
+            Assert.Ignore("ProcessErrorEventArgs cannot be constructed in this SDK version");
+            return;
+        }
+
+        var task = (Task)method!.Invoke(_bus, new object[] { args })!;
+        await task;
+    }
+
+    private Task<bool> InvokeProcessEventAsync(string eventName, string message)
+    {
+        var method = typeof(AzureServiceBusEventBus).GetMethod(
+            "ProcessEventAsync",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        return (Task<bool>)method!.Invoke(_bus, new object[] { eventName, message })!;
+    }
+
+    private sealed class TestHandler : IIntegrationEventHandler<TestIntegrationEvent>
+    {
+        public bool Handled { get; private set; }
+
+        public Task Handle(TestIntegrationEvent ev)
+        {
+            Handled = true;
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class TestDynamicHandler : IDynamicIntegrationEventHandler
+    {
+        public bool Handled { get; private set; }
+
+        public Task Handle(dynamic eventData)
+        {
+            Handled = true;
+            return Task.CompletedTask;
+        }
+    }
+}

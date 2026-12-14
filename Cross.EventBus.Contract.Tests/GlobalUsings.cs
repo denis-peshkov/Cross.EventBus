@@ -7,6 +7,7 @@ global using System.Threading.Tasks;
 
 global using Cross.EventBus.Contract.Extensions;
 global using Cross.EventBus.Contract.Integrations;
+global using Cross.EventBus.Contract.Options;
 global using Cross.EventBus.Contract.Tests.Common;
 global using Cross.EventBus.Contract.Tests.Events;
 

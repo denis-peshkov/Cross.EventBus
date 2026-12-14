@@ -11,7 +11,8 @@ public class EventBusWithIntegrationEventLogService<TDatabaseContext> : EventBus
 
     public EventBusWithIntegrationEventLogService(
         IEventBusTransport transport,
-        TDatabaseContext context, Func<DbConnection, IIntegrationEventLogService> integrationEventLogServiceFactory,
+        TDatabaseContext context,
+        Func<DbConnection, IIntegrationEventLogService> integrationEventLogServiceFactory,
         ILoggerFactory loggerFactory,
         IServiceProvider serviceProvider)
         : base(transport, loggerFactory, serviceProvider)
