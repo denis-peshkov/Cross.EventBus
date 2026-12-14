@@ -1,0 +1,115 @@
+﻿namespace Cross.EventBus.Contract.Tests.Integrations;
+
+[TestFixture]
+public class InMemoryEventBusSubscriptionsManagerTests
+{
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void After_Creation_Should_Be_Empty()
+    {
+        var manager = new InMemoryEventBusSubscriptionsManager();
+
+        manager.IsEmpty.Should().BeTrue();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void After_One_Event_Subscription_Should_Contain_The_Event()
+    {
+        var manager = new InMemoryEventBusSubscriptionsManager();
+        manager.AddSubscription<TestIntegrationEvent, TestIntegrationEventHandler>();
+
+        manager.HasSubscriptionsForEvent<TestIntegrationEvent>().Should().BeTrue();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void After_All_Subscriptions_Are_Deleted_Event_Should_No_Longer_Exists()
+    {
+        var manager = new InMemoryEventBusSubscriptionsManager();
+        manager.AddSubscription<TestIntegrationEvent, TestIntegrationEventHandler>();
+        manager.RemoveSubscription<TestIntegrationEvent, TestIntegrationEventHandler>();
+
+        manager.HasSubscriptionsForEvent<TestIntegrationEvent>().Should().BeFalse();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void Deleting_Last_Subscription_Should_Raise_On_Deleted_Event()
+    {
+        var raised = false;
+        var manager = new InMemoryEventBusSubscriptionsManager();
+        manager.OnEventRemoved += (_, _) => raised = true;
+        manager.AddSubscription<TestIntegrationEvent, TestIntegrationEventHandler>();
+        manager.RemoveSubscription<TestIntegrationEvent, TestIntegrationEventHandler>();
+
+        raised.Should().BeTrue();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void Get_Handlers_For_Event_Should_Return_All_Handlers()
+    {
+        var manager = new InMemoryEventBusSubscriptionsManager();
+        manager.AddSubscription<TestIntegrationEvent, TestIntegrationEventHandler>();
+        manager.AddSubscription<TestIntegrationEvent, TestIntegrationOtherEventHandler>();
+        var handlers = manager.GetHandlersForEvent<TestIntegrationEvent>();
+
+        handlers.Count().Should().Be(2);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void Add_Duplicate_Handler_Should_Throw_ArgumentException()
+    {
+        var manager = new InMemoryEventBusSubscriptionsManager();
+        manager.AddSubscription<TestIntegrationEvent, TestIntegrationEventHandler>();
+
+        var act = () => manager.AddSubscription<TestIntegrationEvent, TestIntegrationEventHandler>();
+
+        act.Should().Throw<ArgumentException>()
+            .WithParameterName("handlerType");
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void Add_Dynamic_Subscription_Should_Register_Dynamic_Handler()
+    {
+        const string eventName = "CustomDynamicEvent";
+        var manager = new InMemoryEventBusSubscriptionsManager();
+
+        manager.AddDynamicSubscription<TestDynamicIntegrationEventHandler>(eventName);
+
+        manager.HasSubscriptionsForEvent(eventName).Should().BeTrue();
+        var handler = manager.GetHandlersForEvent(eventName).Single();
+        handler.IsDynamic.Should().BeTrue();
+        handler.HandlerType.Should().Be(typeof(TestDynamicIntegrationEventHandler));
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void Get_Handlers_For_Event_By_Name_Should_Return_Subscriptions()
+    {
+        const string eventName = "NamedEvent";
+        var manager = new InMemoryEventBusSubscriptionsManager();
+        manager.AddDynamicSubscription<TestDynamicIntegrationEventHandler>(eventName);
+
+        var handlers = manager.GetHandlersForEvent(eventName);
+
+        handlers.Should().ContainSingle();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void Clear_Should_Remove_All_Subscriptions()
+    {
+        var manager = new InMemoryEventBusSubscriptionsManager();
+        manager.AddSubscription<TestIntegrationEvent, TestIntegrationEventHandler>();
+        manager.AddDynamicSubscription<TestDynamicIntegrationEventHandler>("AnotherEvent");
+
+        manager.Clear();
+
+        manager.IsEmpty.Should().BeTrue();
+        manager.HasSubscriptionsForEvent<TestIntegrationEvent>().Should().BeFalse();
+    }
+}

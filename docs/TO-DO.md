@@ -1,7 +1,7 @@
 # TODO: EventBus DX (регистрация / топология)
 
 Список задач на реализацию (в т.ч. будущие возможности по мотивам MassTransit).
-Текущая конвенция Broilerplate как дефолт: queue/subscription = `{EventName}.{SubscriptionClientName}`.
+Текущая конвенция Cross.EventBus как дефолт: queue/subscription = `{EventName}.{SubscriptionClientName}`.
 
 ---
 
@@ -155,4 +155,4 @@ bus.SetEndpointNameFormatter(new KebabCaseEndpointNameFormatter(prefix: "orderin
 | Тема | Решение |
 |------|---------|
 | Auto-subscribe через `IHostedService` | входит в задачу `AddCrossEventBus` + `AddHandler` |
-| Outbox `UseOutbox<TDbContext>` | поверх Queue.IntegrationEventLog; можно отдельной задачей после fluent builder |
+| Outbox `UseOutbox<TDbContext>` | поверх Cross.EventBus.IntegrationEventLog; можно отдельной задачей после fluent builder |

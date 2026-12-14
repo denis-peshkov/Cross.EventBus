@@ -1,0 +1,315 @@
+﻿namespace Cross.EventBus.Providers.AzureServiceBus.Services;
+
+public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
+{
+    private readonly IAzureServiceBusPersistentConnection _azureServiceBusPersistentConnection;
+
+    private readonly ILogger<AzureServiceBusEventBus> _logger;
+
+    private readonly IEventBusSubscriptionsManager _subsManager;
+
+    private readonly IServiceScopeFactory _serviceScopeFactory;
+
+    private readonly IDictionary<string, ServiceBusSender> _senders;
+
+    private readonly List<ServiceBusProcessor> _processors;
+
+    private readonly string _subscriptionName;
+
+    private AsyncRetryPolicy _retryPolicy;
+
+    private readonly AsyncRetryPolicy _publishRetryPolicy;
+
+    private bool _disposed;
+
+    private const string EVENT_NAME_KEY = EventBusRetryPolicies.EventNameKey;
+
+    private const string HANDLER_TYPE_NAME = EventBusRetryPolicies.HandlerTypeNameKey;
+
+    private const string INTEGRATION_EVENT_KEY = EventBusRetryPolicies.IntegrationEventKey;
+
+    public AzureServiceBusEventBus(
+        IAzureServiceBusPersistentConnection azureServiceBusPersistentConnection,
+        ILogger<AzureServiceBusEventBus> logger,
+        IEventBusSubscriptionsManager subsManager,
+        IServiceScopeFactory serviceScopeFactory,
+        string subscriptionClientName)
+    {
+        _azureServiceBusPersistentConnection = azureServiceBusPersistentConnection;
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _subsManager = subsManager ?? new InMemoryEventBusSubscriptionsManager();
+        _serviceScopeFactory = serviceScopeFactory;
+        _subscriptionName = subscriptionClientName;
+        _processors = new List<ServiceBusProcessor>();
+        _senders = new Dictionary<string, ServiceBusSender>();
+        _retryPolicy = EventBusRetryPolicies.CreateProcessRetryPolicy(_logger, _subscriptionName);
+        _publishRetryPolicy = CreatePublishRetryPolicy(_logger);
+    }
+
+    public async Task PublishAsync(IntegrationEvent @event)
+    {
+        var eventName = @event.GetType().Name.Replace(AzureServiceBusConst.INTEGRATION_EVENT_SUFFIX, "");
+        var jsonMessage = JsonSerializer.Serialize(@event, @event.GetType());
+        var body = Encoding.UTF8.GetBytes(jsonMessage);
+
+        var message = new ServiceBusMessage
+        {
+            MessageId = Guid.NewGuid().ToString(),
+            Body = new BinaryData(body),
+            Subject = eventName,
+        };
+
+        var context = new Context
+        {
+            [EVENT_NAME_KEY] = eventName,
+            [INTEGRATION_EVENT_KEY] = @event,
+        };
+
+        await _publishRetryPolicy.ExecuteAsync(
+            async (ctx) =>
+            {
+                _senders.TryGetValue(eventName, out ServiceBusSender sender);
+
+                if (sender == null || sender.IsClosed)
+                {
+                    sender = _azureServiceBusPersistentConnection.TopicClient.CreateSender(eventName);
+                    _senders[eventName] = sender;
+                }
+
+                await sender.SendMessageAsync(message);
+            },
+            context);
+    }
+
+    public Task SubscribeDynamicAsync<TIntegrationEventHandler>(string eventName)
+        where TIntegrationEventHandler : IDynamicIntegrationEventHandler
+    {
+        _logger.LogInformation("Subscribing to dynamic event {EventName} with {EventHandler}", eventName, typeof(TIntegrationEventHandler).Name);
+
+        _subsManager.AddDynamicSubscription<TIntegrationEventHandler>(eventName);
+        return Task.CompletedTask;
+    }
+
+    public async Task SubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>()
+        where TIntegrationEvent : IntegrationEvent
+        where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>
+    {
+        var eventName = typeof(TIntegrationEvent).Name.Replace(AzureServiceBusConst.INTEGRATION_EVENT_SUFFIX, "");
+
+        var containsKey = _subsManager.HasSubscriptionsForEvent<TIntegrationEvent>();
+        if (!containsKey)
+        {
+            await CreateTopicAndSubscriptionAsync(eventName, _subscriptionName);
+            await RegisterSubscriptionClientMessageHandlerAsync(eventName);
+            try
+            {
+                bool isSubExists = await _azureServiceBusPersistentConnection.AdministrationClient.SubscriptionExistsAsync(eventName, _subscriptionName);
+                if (isSubExists)
+                {
+                    await _azureServiceBusPersistentConnection.AdministrationClient.CreateRuleAsync(eventName, _subscriptionName, new CreateRuleOptions { Filter = new CorrelationRuleFilter { Subject = eventName }, Name = $"{eventName}.{_subscriptionName}" });
+                }
+            }
+            catch (ServiceBusException)
+            {
+                _logger.LogWarning("The messaging entity {EventName} already exists", eventName);
+            }
+        }
+
+        _logger.LogInformation("Subscribing to event {EventName} with {EventHandler}", eventName, typeof(TIntegrationEventHandler).Name);
+
+        _subsManager.AddSubscription<TIntegrationEvent, TIntegrationEventHandler>();
+    }
+
+    private async Task CreateTopicAndSubscriptionAsync(string eventName, string subscriptionName)
+    {
+        bool isTopicExists = await _azureServiceBusPersistentConnection.AdministrationClient.TopicExistsAsync(eventName);
+        if (!isTopicExists)
+        {
+            try
+            {
+                await _azureServiceBusPersistentConnection.AdministrationClient.CreateTopicAsync(eventName);
+            }
+            catch (ServiceBusException ex)
+            {
+                _logger.LogWarning("Error during topic creation. Topic: {EventName}, Reason: {Reason}", eventName, ex.Reason);
+            }
+        }
+
+        bool isSubExists = await _azureServiceBusPersistentConnection.AdministrationClient.SubscriptionExistsAsync(eventName, subscriptionName);
+        if (!isSubExists)
+        {
+            var subOptions = new CreateSubscriptionOptions(eventName, subscriptionName);
+            var ruleOptions = new CreateRuleOptions($"{eventName}_{subscriptionName}", new FalseRuleFilter());
+            try
+            {
+                await _azureServiceBusPersistentConnection.AdministrationClient.CreateSubscriptionAsync(subOptions, ruleOptions);
+            }
+            catch (ServiceBusException ex)
+            {
+                _logger.LogWarning("Error during subscription creation. Topic: {EventName}, Subcription: {SubscriptionName}, Reason: {Reason}", eventName, subscriptionName, ex.Reason);
+            }
+        }
+    }
+
+    public async Task UnsubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>()
+        where TIntegrationEvent : IntegrationEvent
+        where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>
+    {
+        var eventName = typeof(TIntegrationEvent).Name.Replace(AzureServiceBusConst.INTEGRATION_EVENT_SUFFIX, "");
+
+        try
+        {
+            await _azureServiceBusPersistentConnection
+                .AdministrationClient
+                .DeleteRuleAsync(eventName, _subscriptionName, $"{eventName}.{_subscriptionName}");
+        }
+        catch (ServiceBusException ex) when (ex.Reason == ServiceBusFailureReason.MessagingEntityNotFound)
+        {
+            _logger.LogWarning("The messaging entity {EventName} Could not be found", eventName);
+        }
+
+        _logger.LogInformation("Unsubscribing from event {EventName}", eventName);
+
+        _subsManager.RemoveSubscription<TIntegrationEvent, TIntegrationEventHandler>();
+    }
+
+    public Task UnsubscribeDynamicAsync<TIntegrationEventHandler>(string eventName)
+        where TIntegrationEventHandler : IDynamicIntegrationEventHandler
+    {
+        _logger.LogInformation("Unsubscribing from dynamic event {EventName}", eventName);
+
+        _subsManager.RemoveDynamicSubscription<TIntegrationEventHandler>(eventName);
+        return Task.CompletedTask;
+    }
+
+    private async Task RegisterSubscriptionClientMessageHandlerAsync(string topicName)
+    {
+        var options = new ServiceBusProcessorOptions { MaxConcurrentCalls = 10, AutoCompleteMessages = false };
+        var processor = _azureServiceBusPersistentConnection.TopicClient.CreateProcessor(topicName, _subscriptionName, options);
+
+        processor.ProcessMessageAsync +=
+            async args =>
+            {
+                var eventName = $"{args.Message.Subject}{AzureServiceBusConst.INTEGRATION_EVENT_SUFFIX}";
+                var messageData = args.Message.Body.ToString();
+
+                // Завершить сообщение, чтобы оно больше не было получено.
+                if (await ProcessEventAsync(eventName, messageData))
+                {
+                    await args.CompleteMessageAsync(args.Message);
+                }
+            };
+
+        processor.ProcessErrorAsync += ErrorHandler;
+
+        _processors.Add(processor);
+
+        await processor.StartProcessingAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await DisposeAsyncCore().ConfigureAwait(false);
+        GC.SuppressFinalize(this);
+    }
+
+    protected virtual async ValueTask DisposeAsyncCore()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _subsManager.Clear();
+        foreach (var processor in _processors)
+        {
+            await processor.CloseAsync().ConfigureAwait(false);
+        }
+        _processors.Clear();
+
+        _disposed = true;
+    }
+
+    private Task ErrorHandler(ProcessErrorEventArgs args)
+    {
+        var ex = args.Exception;
+        var context = args.ErrorSource;
+
+        _logger.LogError(ex, "ERROR handling message: {ExceptionMessage} - Context: {@ExceptionContext}", ex.Message, context);
+
+        return Task.CompletedTask;
+    }
+
+    internal static AsyncRetryPolicy CreatePublishRetryPolicy(
+        ILogger logger,
+        int retryCount = 5,
+        Func<int, TimeSpan>? sleepDurationProvider = null)
+    {
+        sleepDurationProvider ??= EventBusRetryPolicies.DefaultSleepDuration;
+
+        return Policy.Handle<ServiceBusException>(ex => ex.IsTransient)
+            .Or<TimeoutException>()
+            .WaitAndRetryAsync(
+                retryCount,
+                sleepDurationProvider,
+                (ex, time, ctx) =>
+                {
+                    var integrationEvent = (IntegrationEvent)ctx[INTEGRATION_EVENT_KEY];
+                    logger.IntegrationLogWarning(
+                        integrationEvent,
+                        ex,
+                        "Could not publish event {IntegrationEventType} after {TotalSeconds}s with message: {ExceptionMessage}",
+                        integrationEvent.GetType().Name,
+                        time.TotalSeconds,
+                        ex.Message);
+                });
+    }
+
+    private async Task<bool> ProcessEventAsync(string eventName, string message)
+    {
+        if (_subsManager.HasSubscriptionsForEvent(eventName))
+        {
+            await using var scope = _serviceScopeFactory.CreateAsyncScope();
+            using var _ = new ScopeServiceProviderAccessorContext(scope.ServiceProvider);
+
+            var subscriptions = _subsManager.GetHandlersForEvent(eventName);
+            var context = new Context { [EVENT_NAME_KEY] = eventName };
+            foreach (var subscription in subscriptions)
+            {
+                context[HANDLER_TYPE_NAME] = subscription.HandlerType.Name;
+                await _retryPolicy.ExecuteAndCaptureAsync(async (ctx) =>
+                {
+                    if (subscription.IsDynamic)
+                    {
+                        if (scope.ServiceProvider.GetService(subscription.HandlerType) is not IDynamicIntegrationEventHandler handler)
+                        {
+                            return;
+                        }
+
+                        using dynamic eventData = JsonDocument.Parse(message);
+                        await handler.Handle(eventData);
+                    }
+                    else
+                    {
+                        var handler = scope.ServiceProvider.GetService(subscription.HandlerType);
+                        if (handler == null)
+                        {
+                            return;
+                        }
+
+                        var eventType = _subsManager.GetEventTypeByName(eventName);
+                        var integrationEvent = JsonSerializer.Deserialize(message, eventType);
+                        var concreteType = typeof(IIntegrationEventHandler<>).MakeGenericType(eventType);
+                        var task = (Task)concreteType.GetMethod("Handle")?.Invoke(handler, new[] { integrationEvent });
+                        if (task != null)
+                        {
+                            await task;
+                        }
+                    }
+                }, context);
+            }
+        }
+
+        return true;
+    }
+}

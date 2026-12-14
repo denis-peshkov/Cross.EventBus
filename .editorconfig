@@ -14,13 +14,16 @@ insert_final_newline = true
 # (Please don't specify an indent_size here; that has too many unintended consequences.)
 
 # .NET: UTF-8 with BOM (repo convention for .cs / .csproj / .sln)
-[*.{cs,csproj,sln}]
+[*.{cs,csproj,sln,slnx}]
 charset = utf-8-bom
 
 # Code files
 [*.cs]
 indent_size = 4
 dotnet_diagnostic.CA2007.severity = error
+# Sonar S107: too many method/ctor parameters (default 7)
+dotnet_code_quality.S107.max = 20
+dotnet_code_quality.S107.constructorMax = 20
 
 [*.Tests/**/*.cs]
 dotnet_diagnostic.CA2007.severity = none
@@ -156,6 +159,7 @@ ij_powershell_wrap_first_method_in_call_chain = false
 ij_powershell_wrap_long_lines = false
 
 [{*.yaml,*.yml}]
+charset = utf-8
 indent_size = 2
 ij_yaml_align_values_properties = do_not_align
 ij_yaml_autoinsert_sequence_marker = true
@@ -217,13 +221,15 @@ csharp_style_var_for_built_in_types = true:suggestion
 csharp_style_var_when_type_is_apparent = true:suggestion
 csharp_style_var_elsewhere = true:suggestion
 
-# Expression-bodied Members
-csharp_style_expression_bodied_methods = true:warning #IDE0022
-csharp_style_expression_bodied_constructors = false:warning #IDE0021
-csharp_style_expression_bodied_operators = false:warning #IDE0023 and IDE0024
-csharp_style_expression_bodied_properties = true:warning #IDE0025
-csharp_style_expression_bodied_indexers = false:warning #IDE0026
-csharp_style_expression_bodied_accessors = false:warning #IDE0027
+# Expression-bodied Members — do not suggest convert to/from expression body (IDE0021–27)
+csharp_style_expression_bodied_methods = true:none
+csharp_style_expression_bodied_constructors = false:none
+csharp_style_expression_bodied_operators = false:none
+csharp_style_expression_bodied_properties = true:none
+csharp_style_expression_bodied_indexers = false:none
+csharp_style_expression_bodied_accessors = false:none
+csharp_style_expression_bodied_lambdas = true:none
+csharp_style_expression_bodied_local_functions = false:none
 
 # Pattern matching
 csharp_style_pattern_matching_over_is_with_cast_check = true:warning #IDE0020
@@ -239,8 +245,8 @@ csharp_style_pattern_local_over_anonymous_function = true:warning #IDE0039
 csharp_style_throw_expression = true:warning #IDE0016
 csharp_style_conditional_delegate_call = true:warning #IDE0041
 
-# Code Block Preferences
-csharp_prefer_braces = true:warning #IDE0011
+# Code Block Preferences — always require braces (IDE0011)
+csharp_prefer_braces = true:warning
 
 # Newline Options
 csharp_new_line_before_open_brace = all
@@ -265,7 +271,6 @@ csharp_preferred_modifier_order = public,private,protected,internal,static,exter
 # Code style defaults
 csharp_using_directive_placement = outside_namespace:suggestion
 dotnet_sort_system_directives_first = true
-csharp_prefer_braces = true:refactoring
 csharp_prefer_static_local_function = true:suggestion
 csharp_prefer_simple_using_statement = false:none
 csharp_style_prefer_switch_expression = true:suggestion
@@ -396,31 +401,56 @@ dotnet_style_parentheses_in_relational_binary_operators = never_if_unnecessary:n
 # ReSharper properties
 resharper_T4_max_line_length = 250
 resharper_autodetect_indent_settings = true
-resharper_blank_lines_around_single_line_auto_property = 1
-resharper_blank_lines_around_single_line_property = 1
+# Do not insert blank lines between consecutive properties/fields.
+# Manual blank line between groups is kept via default keep_blank_lines_in_declarations.
+resharper_blank_lines_around_single_line_auto_property = 0
+resharper_blank_lines_around_single_line_property = 0
+resharper_csharp_blank_lines_around_auto_property = 0
+resharper_csharp_blank_lines_around_single_line_auto_property = 0
+resharper_csharp_blank_lines_around_property = 0
+resharper_csharp_blank_lines_around_single_line_property = 0
+resharper_csharp_blank_lines_around_field = 0
+resharper_csharp_blank_lines_around_single_line_field = 0
 resharper_cpp_max_line_length = 250
-resharper_csharp_blank_lines_around_single_line_field = 1
+# Always wrap if/else/for/foreach/while/using/lock/fixed bodies in braces
+resharper_csharp_braces_for_ifelse = required
+resharper_csharp_braces_for_for = required
+resharper_csharp_braces_for_foreach = required
+resharper_csharp_braces_for_while = required
+resharper_csharp_braces_for_using = required
+resharper_csharp_braces_for_lock = required
+resharper_csharp_braces_for_fixed = required
 resharper_csharp_insert_final_newline = true
-resharper_csharp_max_line_length = 250
+# Hard wrap high enough for long ValidationException / log messages (was 250 → chopped at ~326 chars)
+resharper_csharp_max_line_length = 500
 resharper_csharp_naming_rule.enum_member = AaBb_AaBb, AaBb
 resharper_csharp_wrap_after_declaration_lpar = true
 resharper_csharp_wrap_after_invocation_lpar = true
 resharper_csharp_wrap_arguments_style = chop_if_long
 resharper_csharp_wrap_before_first_type_parameter_constraint = true
 resharper_csharp_wrap_extends_list_style = chop_always
+# Do not hard-wrap long lines; chop_if_long still uses max_line_length above for args/params
 resharper_csharp_wrap_lines = false
 resharper_csharp_wrap_multiple_declaration_style = chop_always
 resharper_csharp_wrap_parameters_style = chop_if_long
+# Always put expression body on next line with leading `=>`
+resharper_csharp_place_expr_method_on_single_line = never
+resharper_csharp_place_expr_property_on_single_line = never
+resharper_csharp_place_expr_accessor_on_single_line = never
+resharper_csharp_wrap_before_arrow_with_expressions = true
+resharper_csharp_keep_existing_expr_member_arrangement = false
 resharper_enforce_line_ending_style = true
 resharper_fsharp_max_line_length = 250
 resharper_html_max_line_length = 250
 resharper_keep_existing_embedded_arrangement = false
 resharper_keep_existing_initializer_arrangement = false
 resharper_keep_existing_invocation_parens_arrangement = false
-resharper_max_array_initializer_elements_on_line = 10
+# Always expand array/object/collection initializers (one element per line)
+resharper_csharp_place_simple_initializer_on_single_line = false
+resharper_max_array_initializer_elements_on_line = 1
 resharper_max_attribute_length_for_same_line = 1
 resharper_max_enum_members_on_line = 1
-resharper_max_initializer_elements_on_line = 2
+resharper_max_initializer_elements_on_line = 1
 resharper_max_invocation_arguments_on_line = 10
 resharper_nested_ternary_style = expanded
 resharper_new_line_before_while = true
@@ -431,7 +461,8 @@ resharper_qualified_using_at_nested_scope = true
 resharper_resx_max_line_length = 250
 resharper_use_indent_from_vs = false
 resharper_vb_max_line_length = 250
-resharper_wrap_array_initializer_style = chop_if_long
+resharper_wrap_array_initializer_style = chop_always
+resharper_csharp_wrap_object_and_collection_initializer_style = chop_always
 resharper_wrap_before_linq_expression = true
 resharper_wrap_chained_method_calls = chop_if_long
 resharper_wrap_switch_expression = chop_if_long
@@ -439,6 +470,11 @@ resharper_xml_max_line_length = 250
 resharper_xmldoc_max_line_length = 250
 
 # ReSharper inspection severities
+# Silence "Code body does not conform… use expression body"
+resharper_arrange_method_or_operator_body_highlighting = none
+resharper_arrange_accessor_owner_body_highlighting = none
+resharper_arrange_constructor_or_destructor_body_highlighting = none
+resharper_arrange_local_function_body_highlighting = none
 resharper_arrange_redundant_parentheses_highlighting = hint
 resharper_arrange_this_qualifier_highlighting = hint
 resharper_arrange_type_member_modifiers_highlighting = hint
@@ -452,3 +488,8 @@ resharper_suggest_var_or_type_simple_types_highlighting = hint
 resharper_web_config_module_not_resolved_highlighting = warning
 resharper_web_config_type_not_resolved_highlighting = warning
 resharper_web_config_wrong_module_highlighting = warning
+
+# Continuation: +1 indent (4 spaces), do not align under '=' / previous token
+resharper_csharp_continuous_indent_multiplier = 1
+resharper_csharp_align_multiline_binary_expressions_chain = false
+resharper_csharp_align_multiline_expression = false

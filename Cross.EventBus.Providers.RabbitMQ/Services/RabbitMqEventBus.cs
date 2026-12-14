@@ -1,0 +1,322 @@
+﻿namespace Cross.EventBus.Providers.RabbitMQ.Services;
+
+public class RabbitMqEventBus : IEventBusTransport, IDisposable
+{
+    private readonly IRabbitMqPersistentConnection _persistentConnection;
+
+    private readonly ILogger<RabbitMqEventBus> _logger;
+
+    private readonly IEventBusSubscriptionsManager _subsManager;
+
+    private readonly IServiceScopeFactory _serviceScopeFactory;
+
+    private readonly int _retryCount;
+
+    private readonly Dictionary<string, IModel> _consumerChannels = new Dictionary<string, IModel>();
+
+    private readonly string _serviceName;
+
+    private readonly AsyncRetryPolicy _retryPolicy;
+
+    private const string EVENT_NAME_KEY = EventBusRetryPolicies.EventNameKey;
+
+    private const string HANDLER_TYPE_NAME = EventBusRetryPolicies.HandlerTypeNameKey;
+
+    public RabbitMqEventBus(
+        IRabbitMqPersistentConnection persistentConnection,
+        ILogger<RabbitMqEventBus> logger,
+        IServiceScopeFactory iServiceScopeFactory,
+        IEventBusSubscriptionsManager subsManager,
+        string serviceName = null,
+        int retryCount = 1)
+    {
+        _persistentConnection = persistentConnection;
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _subsManager = subsManager ?? new InMemoryEventBusSubscriptionsManager();
+        _serviceName = serviceName;
+        _serviceScopeFactory = iServiceScopeFactory;
+        _retryCount = retryCount;
+        _subsManager.OnEventRemoved += SubsManager_OnEventRemoved;
+        _retryPolicy = EventBusRetryPolicies.CreateProcessRetryPolicy(_logger, _serviceName, _retryCount);
+    }
+
+    private void SubsManager_OnEventRemoved(object sender, string eventName)
+    {
+        if (!_persistentConnection.IsConnected)
+        {
+            _persistentConnection.TryConnect();
+        }
+
+        using var channel = _persistentConnection.CreateChannel();
+        channel.QueueUnbind($"{eventName}.{_serviceName}", eventName, eventName);
+        if (_subsManager.IsEmpty)
+        {
+            _consumerChannels[eventName].Close();
+            _consumerChannels.Remove(eventName);
+        }
+    }
+
+    public async Task PublishAsync(IntegrationEvent ev)
+    {
+        if (!_persistentConnection.IsConnected)
+        {
+            _persistentConnection.TryConnect();
+        }
+
+        var eventName = ev.GetType().Name;
+
+        var policy = Policy.Handle<BrokerUnreachableException>()
+            .Or<SocketException>()
+            .WaitAndRetryAsync(
+                _retryCount,
+                retryAttempt => TimeSpan.FromSeconds(Math.Pow(2, retryAttempt)),
+                (ex, time) =>
+                {
+                    _logger.IntegrationLogWarning(
+                        ev,
+                        ex,
+                        "Could not publish event {IntegrationEventType} after {TotalSeconds}s with message: {ExceptionMessage}",
+                        ev.GetType().Name,
+                        time.TotalSeconds,
+                        ex.Message);
+                });
+
+        _logger.IntegrationLogDebug(ev, $"Creating channel to publish event {ev.GetType().Name}");
+
+        var body = JsonSerializer.SerializeToUtf8Bytes(ev, ev.GetType(), new JsonSerializerOptions { WriteIndented = true });
+        await policy.ExecuteAsync(
+            () =>
+            {
+                using var channel = _persistentConnection.CreateChannel();
+                _logger.IntegrationLogDebug(ev, $"Declaring exchange to publish event {ev.GetType().Name}");
+                channel.ExchangeDeclare(eventName, "topic");
+
+                var properties = channel.CreateBasicProperties();
+                properties.DeliveryMode = 2; // persistent
+                _logger.IntegrationLogInformation(ev, $"Publishing event {ev.GetType().Name}");
+                channel.BasicPublish(eventName, eventName, true, properties, body);
+                return Task.CompletedTask;
+            });
+    }
+
+    public Task SubscribeDynamicAsync<TIntegrationEventHandler>(string eventName)
+        where TIntegrationEventHandler : IDynamicIntegrationEventHandler
+    {
+        var eventHandlerName = typeof(TIntegrationEventHandler).GetGenericTypeName();
+        _logger.IntegrationLog(eventName, _serviceName, LogLevel.Debug, "Subscribing to dynamic event {IntegrationEventType} with {IntegrationEventHandler}", eventName, eventHandlerName);
+        DoInternalSubscription(eventName);
+        _subsManager.AddDynamicSubscription<TIntegrationEventHandler>(eventName);
+        StartBasicConsume(eventName);
+        return Task.CompletedTask;
+    }
+
+    public Task SubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>()
+        where TIntegrationEvent : IntegrationEvent
+        where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>
+    {
+        var eventName = _subsManager.GetEventKey<TIntegrationEvent>();
+        var eventHandlerName = typeof(TIntegrationEventHandler).GetGenericTypeName();
+        DoInternalSubscription(eventName);
+        _logger.IntegrationLog(eventName, _serviceName, LogLevel.Debug, "Subscribing to event {IntegrationEventType} with {IntegrationEventHandler}", eventName, eventHandlerName);
+        _subsManager.AddSubscription<TIntegrationEvent, TIntegrationEventHandler>();
+        StartBasicConsume(eventName);
+        return Task.CompletedTask;
+    }
+
+    private void DoInternalSubscription(string eventName)
+    {
+        var containsKey = _subsManager.HasSubscriptionsForEvent(eventName);
+        if (!containsKey)
+        {
+            if (!_persistentConnection.IsConnected)
+            {
+                _persistentConnection.TryConnect();
+            }
+            _consumerChannels[eventName] = CreateConsumerChannel(eventName);
+            _consumerChannels[eventName].QueueBind($"{eventName}.{_serviceName}", eventName, eventName);
+        }
+    }
+
+    public Task UnsubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>()
+        where TIntegrationEvent : IntegrationEvent
+        where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>
+    {
+        var eventName = _subsManager.GetEventKey<TIntegrationEvent>();
+        var eventHandlerName = typeof(TIntegrationEventHandler).GetGenericTypeName();
+        _logger.IntegrationLog(eventName, _serviceName, LogLevel.Debug, "Unsubscribing from event {IntegrationEventType} with {IntegrationEventHandler}", eventName, eventHandlerName);
+        _subsManager.RemoveSubscription<TIntegrationEvent, TIntegrationEventHandler>();
+        return Task.CompletedTask;
+    }
+
+    public Task UnsubscribeDynamicAsync<TIntegrationEventHandler>(string eventName)
+        where TIntegrationEventHandler : IDynamicIntegrationEventHandler
+    {
+        var eventHandlerName = typeof(TIntegrationEventHandler).GetGenericTypeName();
+        _logger.IntegrationLog(eventName, _serviceName, LogLevel.Debug, "Unsubscribing from dynamic event {IntegrationEventType} with {IntegrationEventHandler}", eventName, eventHandlerName);
+        _subsManager.RemoveDynamicSubscription<TIntegrationEventHandler>(eventName);
+        return Task.CompletedTask;
+    }
+
+    public void Dispose()
+    {
+        foreach (var eventQueueToChannel in _consumerChannels)
+        {
+            eventQueueToChannel.Value.Dispose();
+        }
+        _consumerChannels.Clear();
+        _subsManager.Clear();
+    }
+
+    private void StartBasicConsume(string eventName)
+    {
+        _logger.IntegrationLog(eventName, _serviceName, LogLevel.Debug, "Starting basic consume for event {IntegrationEventType}", eventName);
+        if (_consumerChannels.ContainsKey(eventName))
+        {
+            var consumer = new AsyncEventingBasicConsumer(_consumerChannels[eventName]);
+            consumer.Received += Consumer_Received;
+            _consumerChannels[eventName].BasicConsume($"{eventName}.{_serviceName}", false, consumer);
+        }
+        else
+        {
+            _logger.IntegrationLog(eventName, _serviceName, LogLevel.Error, $"StartBasicConsume event {eventName} can't call on _consumerChannel == null");
+        }
+    }
+
+    private async Task Consumer_Received(object sender, BasicDeliverEventArgs eventArgs)
+    {
+        var eventName = eventArgs.RoutingKey;
+        var message = Encoding.UTF8.GetString(eventArgs.Body.ToArray());
+        try
+        {
+            if (message.ToLowerInvariant().Contains("throw-fake-exception"))
+            {
+                throw new InvalidOperationException($"Fake exception requested: {message}");
+            }
+
+            await ProcessEventAsync(eventName, message);
+        }
+        catch (Exception ex)
+        {
+            _logger.IntegrationLog(eventName, _serviceName, LogLevel.Warning, ex, $"Error processing event {eventName} message: {ex.Message}");
+        }
+
+        // В случае исключения мы удаляем сообщение из очереди.
+        var basicConsumer = (AsyncEventingBasicConsumer)sender;
+        basicConsumer.Model.BasicAck(eventArgs.DeliveryTag, false);
+        await Task.Yield();
+
+        // TODO необходимо переработать обработку сообщений в случае исключения, их необходимо обрабатывать с помощью обмена недоставленными письмами (DLX). см.: https://www.rabbitmq.com/dlx.html
+    }
+
+    private IModel CreateConsumerChannel(string eventName)
+    {
+        if (!_persistentConnection.IsConnected)
+        {
+            _persistentConnection.TryConnect();
+        }
+
+        _logger.IntegrationLog(eventName, _serviceName, LogLevel.Debug, $"Creating consumer channel for event {eventName}");
+        var channel = _persistentConnection.CreateChannel();
+        channel.ExchangeDeclare(eventName, "topic");
+        channel.QueueDeclare($"{eventName}.{_serviceName}", true, false, false, null);
+        channel.CallbackException += (_, ea) =>
+        {
+            _logger.IntegrationLog(eventName, _serviceName, LogLevel.Warning, ea.Exception, $"Recreating consumer channel for event {eventName}");
+            _consumerChannels[eventName].Dispose();
+            _consumerChannels[eventName] = CreateConsumerChannel(eventName);
+            StartBasicConsume(eventName);
+        };
+        // BasicAcks is about publisher confirms, not about ack from receiver.
+        // So you publish a message to broker and broker (so, RabbitMQ itself) will ack or nack (negative acknowledge) you
+        // when it handles this message (for example - when it will write it to disk for persistent messages, or when in puts it in queue).
+        channel.BasicAcks += (sender, ea) =>
+        {
+
+        };
+        // Handling Unroutable Messages https://www.rabbitmq.com/client-libraries/dotnet-api-guide#basic-return
+        channel.BasicReturn += (sender, ea) =>
+        {
+            _logger.IntegrationLog(eventName, _serviceName, LogLevel.Warning, $"Got error with Unroutable Messages while publishing event {eventName}");
+        };
+
+        return channel;
+    }
+
+    private async Task ProcessEventAsync(string eventName, string message)
+    {
+        _logger.IntegrationLog(eventName, _serviceName, LogLevel.Debug, $"Processing event {eventName}");
+        if (_subsManager.HasSubscriptionsForEvent(eventName))
+        {
+            await using var scope = _serviceScopeFactory.CreateAsyncScope();
+            using var _ = new ScopeServiceProviderAccessorContext(scope.ServiceProvider);
+
+            var subscriptions = _subsManager.GetHandlersForEvent(eventName);
+            var context = new Context{ [EVENT_NAME_KEY] = eventName };
+            foreach (var subscription in subscriptions)
+            {
+                context[HANDLER_TYPE_NAME] = subscription.HandlerType.Name;
+                await _retryPolicy.ExecuteAndCaptureAsync(async (ctx) =>
+                {
+                    if (subscription.IsDynamic)
+                    {
+                        if (scope.ServiceProvider.GetService(subscription.HandlerType) is not IDynamicIntegrationEventHandler handler)
+                        {
+                            return;
+                        }
+
+                        using dynamic eventData = JsonDocument.Parse(message);
+                        await Task.Yield();
+                        await handler.Handle(eventData);
+                    }
+                    else
+                    {
+                        var eventType = _subsManager.GetEventTypeByName(eventName);
+                        var integrationEvent = JsonSerializer.Deserialize(message, eventType, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+                        if (integrationEvent is IntegrationEvent ev)
+                        {
+                            ProcessEventHandlerBehaviours(scope.ServiceProvider, ev);
+                        }
+
+                        var handler = scope.ServiceProvider.GetService(subscription.HandlerType);
+                        if (handler == null)
+                        {
+                            return;
+                        }
+
+                        var concreteType = typeof(IIntegrationEventHandler<>).MakeGenericType(eventType);
+                        await Task.Yield();
+
+                        var task = (Task)concreteType.GetMethod("Handle")?.Invoke(handler, new[] { integrationEvent });
+                        if (task != null)
+                        {
+                            await task;
+                        }
+                    }
+                }, context);
+            }
+        }
+        else
+        {
+            _logger.IntegrationLog(eventName, _serviceName, LogLevel.Warning, $"No subscription for event {eventName}");
+        }
+    }
+
+    private void ProcessEventHandlerBehaviours(IServiceProvider serviceProvider, IntegrationEvent integrationEvent)
+    {
+        // TODO: remove try catch after release
+        try
+        {
+            var handlerBehaviors = serviceProvider.GetServices<IIntegrationEventHandlerBehavior>();
+
+            foreach (var handlerBehavior in handlerBehaviors)
+            {
+                handlerBehavior.Handle(integrationEvent);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.IntegrationLogError(integrationEvent, ex, $"Error occurred while executing handler behavior for event {integrationEvent.GetType().Name}");
+        }
+    }
+}

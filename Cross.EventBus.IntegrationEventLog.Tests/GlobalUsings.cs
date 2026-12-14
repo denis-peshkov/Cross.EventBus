@@ -1,0 +1,15 @@
+﻿global using System;
+global using System.Linq;
+global using System.Threading.Tasks;
+global using Cross.EventBus.Contract.Integrations;
+global using Cross.EventBus.IntegrationEventLog.DataAccess.Entities;
+global using Cross.EventBus.IntegrationEventLog.Enums;
+global using Cross.EventBus.IntegrationEventLog.Infrastructure;
+global using Cross.EventBus.IntegrationEventLog.Tests.Common;
+global using Cross.EventBus.IntegrationEventLog.Tests.Events;
+global using Cross.EventBus.IntegrationEventLog.Utilities;
+global using FluentAssertions;
+global using Microsoft.EntityFrameworkCore;
+global using Microsoft.EntityFrameworkCore.Diagnostics;
+global using NUnit.Framework;
+global using CategoryAttribute = NUnit.Framework.CategoryAttribute;

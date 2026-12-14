@@ -1,0 +1,169 @@
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE.md)
+[![GitHub Release Date](https://img.shields.io/github/release-date/denis-peshkov/Cross.EventBus?label=released)](https://github.com/denis-peshkov/Cross.EventBus/releases)
+[![NuGetVersion](https://img.shields.io/nuget/v/Cross.EventBus.svg)](https://nuget.org/packages/Cross.EventBus/)
+[![NugetDownloads](https://img.shields.io/nuget/dt/Cross.EventBus.svg)](https://nuget.org/packages/Cross.EventBus/)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=Cross.EventBus&metric=coverage)](https://sonarcloud.io/summary/new_code?id=Cross.EventBus)
+[![issues](https://img.shields.io/github/issues/denis-peshkov/Cross.EventBus)](https://github.com/denis-peshkov/Cross.EventBus/issues)
+[![.NET PR](https://github.com/denis-peshkov/Cross.EventBus/actions/workflows/dotnet.yml/badge.svg?event=pull_request)](https://github.com/denis-peshkov/Cross.EventBus/actions/workflows/dotnet.yml)
+
+![Size](https://img.shields.io/github/repo-size/denis-peshkov/Cross.EventBus)
+[![GitHub contributors](https://img.shields.io/github/contributors/denis-peshkov/Cross.EventBus)](https://github.com/denis-peshkov/Cross.EventBus/contributors)
+[![GitHub commits since latest release (by date)](https://img.shields.io/github/commits-since/denis-peshkov/Cross.EventBus/latest?label=new+commits)](https://github.com/denis-peshkov/Cross.EventBus/commits/master)
+![Activity](https://img.shields.io/github/commit-activity/w/denis-peshkov/Cross.EventBus)
+![Activity](https://img.shields.io/github/commit-activity/m/denis-peshkov/Cross.EventBus)
+![Activity](https://img.shields.io/github/commit-activity/y/denis-peshkov/Cross.EventBus)
+
+# Cross.EventBus
+
+![EventBus](icon.png)
+
+.NET integration-event bus for distributed applications and SOA. Applications publish and subscribe only through the `Cross.EventBus` facade. RabbitMQ and Azure Service Bus are transports.
+
+Main Features:
+
+* **Application facade**
+
+  `AddCrossEventBus` always registers `EventBusService` as `IEventBus`. Publish goes through enrichers, then `IEventBusTransport`. Providers do not register the application-facing `IEventBus`.
+
+* **Fluent host setup**
+
+  One composition block selects the transport, optional outbox, and handlers. Handlers are added to DI and subscribed when the host starts (`EventBusSubscriptionHostedService`).
+
+* **Transports**
+
+  `UseRabbitMq` and `UseAzureServiceBus` register `IEventBusTransport` only. Health checks are on by default and can be named or disabled from the builder.
+
+* **Outbox**
+
+  `UseOutbox<TDbContext>` (`Cross.EventBus.IntegrationEventLog`) stores integration events in the database and publishes them after commit.
+
+* **.NET frameworks**
+
+  Libraries target **net7.0–net11.0**.
+
+**Supported frameworks:** .NET 7, .NET 8, .NET 9, .NET 10, .NET 11
+
+Brand assets: [brand.svg](brand.svg), [brand.png](brand.png), [brand.ico](brand.ico), [icon.ico](icon.ico), [img/](img/).
+
+Backlog: [`docs/TO-DO.md`](docs/TO-DO.md).
+
+## Packages
+
+| Package | Role |
+|---|---|
+| `Cross.EventBus.Contract` | `IEventBusTransport`, integration events, handlers, subscriptions, enrichers |
+| `Cross.EventBus` | `IEventBus`, `EventBusService`, builder, hosted subscribe |
+| `Cross.EventBus.Providers.RabbitMQ` | RabbitMQ transport |
+| `Cross.EventBus.Providers.AzureServiceBus` | Azure Service Bus transport |
+| `Cross.EventBus.IntegrationEventLog` | Outbox |
+
+Host set: **Contract** (pulled by the facade) + **Cross.EventBus** + one provider. Add **IntegrationEventLog** when using the outbox.
+
+## Install NuGet package
+
+Install [_Cross.EventBus_](https://www.nuget.org/packages/Cross.EventBus/) and one provider into your .NET project:
+
+```powershell
+Install-Package Cross.EventBus
+Install-Package Cross.EventBus.Providers.RabbitMQ
+```
+
+or
+
+```bash
+dotnet add package Cross.EventBus
+dotnet add package Cross.EventBus.Providers.RabbitMQ
+```
+
+Azure Service Bus instead of RabbitMQ:
+
+```bash
+dotnet add package Cross.EventBus.Providers.AzureServiceBus
+```
+
+Outbox:
+
+```bash
+dotnet add package Cross.EventBus.IntegrationEventLog
+```
+
+```xml
+<PackageReference Include="Cross.EventBus" Version="…" />
+<PackageReference Include="Cross.EventBus.Providers.RabbitMQ" Version="…" />
+<!-- or Cross.EventBus.Providers.AzureServiceBus -->
+<!-- optional: Cross.EventBus.IntegrationEventLog -->
+```
+
+## Getting started
+
+`IConfiguration` is taken from the host. Handlers are registered in DI and subscribed on host start.
+
+```csharp
+services.AddCrossEventBus(bus =>
+{
+    bus.UseRabbitMq();
+    // or: bus.UseAzureServiceBus();
+    // bus.UseRabbitMq(o => { o.Enabled = false; o.Name = "ordering"; o.HealthChecks = hc; });
+
+    // bus.UseOutbox<MyDbContext>();
+
+    bus.AddHandler<OrderStartedIntegrationEvent, OrderStartedIntegrationEventHandler>();
+    bus.AddHandler<OrderPaidIntegrationEvent, OrderPaidIntegrationEventHandler>();
+});
+```
+
+Publish through `IEventBus` (`Cross.EventBus.Integrations`). Tests can call `AddCrossEventBus(configuration, configure)` when configuration is not already a singleton on the collection.
+
+Configuration keys (`EventBusConst` in `Cross.EventBus.Contract`):
+
+- `EventBusConnection`
+- `SubscriptionClientName`
+- RabbitMQ also uses `EventBusUserName`, `EventBusPassword`, `EventBusRetryCount`
+- optional `EventBusProvider` when the host chooses the transport
+
+Applications take `IEventBus` from `Cross.EventBus`. Providers register only `IEventBusTransport`. The facade is always registered by `AddCrossEventBus`.
+
+`AddRabbitMqModule`, `AddAzureServiceBusModule`, `AddQueueModule`, and `AddQueue` still compile and are obsolete. `AddQueue` is a no-op.
+
+Default queue / subscription name: `{EventName}.{SubscriptionClientName}`.
+
+## Build and test
+
+```bash
+dotnet build Cross.EventBus.slnx
+```
+
+```bash
+dotnet test Cross.EventBus.slnx -f net8.0
+```
+
+## Issues and Pull Request
+
+Contribution is welcomed. If you would like to provide a PR please add some testing.
+
+- [Report an issue](https://github.com/denis-peshkov/Cross.EventBus/issues/new/choose)
+- [Open pull requests](https://github.com/denis-peshkov/Cross.EventBus/pulls)
+- [Contributing](docs/CONTRIBUTING.md)
+
+## How To's
+
+Please use the [Wiki](https://github.com/denis-peshkov/Cross.EventBus/wiki) for documentation and usage examples.
+
+Getting started and package roles are in this README. Behaviour is covered by `Cross.EventBus.Tests`, provider tests, and `Cross.EventBus.IntegrationEventLog.Tests` (clone the repository; test projects are not in the NuGet packages).
+
+## Roadmap
+
+- ~~Fluent `AddCrossEventBus` + `AddHandler` (subscribe on host start)~~
+- Sagas / state machines
+- Job consumers
+- Batch consumers
+- Per-handler endpoint name
+- Several handlers on one queue
+- Opt out of automatic subscribe
+- Endpoint name formatter
+
+Details: [`docs/TO-DO.md`](docs/TO-DO.md).
+
+## Release notes
+
+See [docs/CHANGELOG.md](docs/CHANGELOG.md). Breaking changes: [docs/BREAKING.md](docs/BREAKING.md).

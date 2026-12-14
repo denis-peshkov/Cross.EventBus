@@ -1,0 +1,39 @@
+---
+description: NuGet pack — multi-targeting, nuspec, BREAKING и CHANGELOG
+globs:
+  - "**/*.nuspec"
+  - "**/*.csproj"
+  - "**/*.sln"
+  - "**/*.slnx"
+  - "**/docs/BREAKING.md"
+  - "**/docs/CHANGELOG.md"
+  - "**/README.md"
+alwaysApply: false
+---
+
+# NuGet packaging и multi-targeting
+
+## Target frameworks
+
+- `TargetFrameworks` библиотеки совпадают с группами `lib\` и `<dependencies>` в `config.nuspec`.
+- Per-TFM версии PackageReference в `.csproj` совпадают с nuspec (core CQRS, EF Core, Relational, Hosting abstractions и прочие объявленные зависимости).
+- Test TFMs держать выровненными с библиотекой; TFM-specific polyfills — только пока нужны.
+
+## Pack assets
+
+- Pack включает Release binaries и документированные assets (README / icon / LICENSE по pack flow).
+- Не возвращать удалённые public APIs без явного product decision и синхронизации docs/nuspec.
+
+## Consumer docs
+
+- Breaking для consumers → только `docs/BREAKING.md` (не дублировать в CHANGELOG intro).
+- При новом consumer-breaking: вставить **`## From X.Y.Z to A.B.C`** **в начало** versioned-блоков в `docs/BREAKING.md` (и строку в TOC); PR title с префиксом `BREAKING:`. Эту инструкцию **не** писать в сам `docs/BREAKING.md` — только в Cursor rules.
+- `docs/CHANGELOG.md` формат:
+  - `# Changelog — {RepoName}`
+  - `Published versions: [GitHub Releases](https://github.com/denis-peshkov/{RepoName}/releases).`
+  - затем `---` и секции `## vX.Y.Z — date` с `###` категориями
+  - **не** писать в файле «Newest releases first» / ссылку на `BREAKING.md` в шапке
+  - порядок секций: **newest first** (агент/мейнтейнер обязан соблюдать; в самом markdown это не дублировать текстом)
+- `config.nuspec` `releaseNotes` — краткое summary + ссылки на `docs/CHANGELOG.md` / `docs/BREAKING.md`, не полный дубликат.
+- `docs/BREAKING.md`: в TOC только реальные breaking-пути (`From X → Y`); **не** добавлять строки вида «no breaking API / flow-contract changes».
+- XML docs / remarks на public host-facing API должны соответствовать фактическому поведению (без stale ссылок на removed APIs / wrong orders).

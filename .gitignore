@@ -405,3 +405,5 @@ FodyWeavers.xsd
 .cursor/skills/coderabbit/.cache/
 
 .tmp-*
+*.slnx.DotSettings
+/NuGet.config

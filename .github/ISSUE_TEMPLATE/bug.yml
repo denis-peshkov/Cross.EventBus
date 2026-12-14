@@ -1,0 +1,130 @@
+﻿name: Bug report
+description: Reproducible defect in Cross.EventBus (facade, transports, outbox, registration).
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We may close this issue without comment if required fields are empty or verification boxes are not checked honestly.
+
+        **Never paste** connection strings, shared access keys, passwords, or live tokens. Redact or use placeholders.
+
+  - type: dropdown
+    id: package
+    attributes:
+      label: Affected package
+      options:
+        - Cross.EventBus (facade)
+        - Cross.EventBus.Contract
+        - Cross.EventBus.Providers.RabbitMQ
+        - Cross.EventBus.Providers.AzureServiceBus
+        - Cross.EventBus.IntegrationEventLog
+        - Multiple / unknown
+    validations:
+      required: true
+
+  - type: input
+    id: package-version
+    attributes:
+      label: NuGet version
+      description: e.g. `1.0.0` from [nuget.org](https://www.nuget.org/packages/Cross.EventBus/)
+      placeholder: "x.y.z"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: target-framework
+    attributes:
+      label: Target framework (TFM)
+      options:
+        - net7.0
+        - net8.0
+        - net9.0
+        - net10.0
+        - net11.0
+        - Other (describe below)
+    validations:
+      required: true
+
+  - type: input
+    id: host
+    attributes:
+      label: Host / integration surface
+      description: e.g. ASP.NET Core + AddCrossEventBus + UseRabbitMq
+      placeholder: "ASP.NET Core + AddCrossEventBus + UseRabbitMq"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: verification
+    attributes:
+      label: Verification
+      description: Please verify before submitting. If you cannot check these honestly, use the **Question** template instead.
+      options:
+        - label: I searched [open and closed issues](https://github.com/denis-peshkov/Cross.EventBus/issues?q=is%3Aissue) and did not find a duplicate.
+          required: true
+        - label: I am on the latest **Cross.EventBus** package version listed on NuGet (or the issue also reproduces on the latest).
+          required: true
+        - label: I can reproduce this with a **minimal** setup (not only in a large private app), or I attached the smallest repro I can share.
+          required: true
+        - label: I removed secrets from logs, config snippets, and stack traces in this report.
+          required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: What were you trying to do (and why)?
+      description: Publish/subscribe flow, registration snippet, or outbox surface involved.
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+      description: Actual behavior, exceptions, log excerpts (redacted).
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Step-by-step reproduction
+      description: |
+        Include AddCrossEventBus registration, transport choice, and the publish/handler under test if applicable.
+      render: shell
+      placeholder: |
+        services.AddCrossEventBus(bus =>
+        {
+            bus.UseRabbitMq();
+            bus.AddHandler<OrderStartedIntegrationEvent, OrderStartedHandler>();
+        });
+        await eventBus.PublishAsync(new OrderStartedIntegrationEvent(...));
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area (if known)
+      options:
+        - Unknown
+        - Registration / DI / AddCrossEventBus
+        - IEventBus / EventBusService / enrichers
+        - IEventBusTransport
+        - RabbitMQ provider
+        - Azure Service Bus provider
+        - Outbox / IntegrationEventLog
+        - Subscriptions / hosted subscribe
+        - Packaging / multi-targeting
+        - Documentation
+    validations:
+      required: true
