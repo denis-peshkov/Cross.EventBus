@@ -4,14 +4,16 @@
 # Local/CI: bootstrap ./artifacts/nuget. Publish SemVer from per-package tags.
 #
 # Publish set = package paths-filter only (Providers never match Contract/EventBus).
-# Breaking flags (not a global BREAKING.md alone):
-#   breaking_contract = Contract path + BREAKING.md
-#                        → major all five: major +1
-#   breaking_eventbus = EventBus path + BREAKING.md + !Contract
-#                        → EventBus + leaf cascade: major unchanged, minor +1
-#   breaking_leaf     = BREAKING.md + !Contract + !EventBus
-#                        → patch on changed leaf only
-# Without those breaking flags: patch on changed packages only.
+#
+# Breaking — mutually exclusive tiers (evaluate top-down; at most one fires).
+# Not three independent flags. BREAKING.md alone never publishes.
+#   1) Contract path + BREAKING.md
+#        → major +1 on all five
+#   2) else EventBus path + BREAKING.md + !Contract path
+#        → EventBus + leaf cascade: major unchanged, minor +1
+#   3) else BREAKING.md + !Contract + !EventBus
+#        → patch on changed leaf only
+#   else: patch on packages whose paths changed.
 #
 # Prefer enabling either this workflow OR dotnet-multi-sync.yml, not both.
 name: .NET (multi-async)
@@ -52,7 +54,7 @@ jobs:
       rabbit: ${{ steps.filter.outputs.rabbit }}
       azure: ${{ steps.filter.outputs.azure }}
       iel: ${{ steps.filter.outputs.iel }}
-      # Scoped breaking — BREAKING.md alone does not publish; wrong package cannot raise another's cascade.
+      # Exclusive breaking tiers (contract > eventbus > leaf). Outputs are mutually exclusive by construction.
       breaking_contract: ${{ steps.filter.outputs.contract == 'true' && steps.filter.outputs.breaking_doc == 'true' }}
       breaking_eventbus: ${{ steps.filter.outputs.eventbus == 'true' && steps.filter.outputs.contract != 'true' && steps.filter.outputs.breaking_doc == 'true' }}
       breaking_leaf: ${{ steps.filter.outputs.breaking_doc == 'true' && steps.filter.outputs.contract != 'true' && steps.filter.outputs.eventbus != 'true' }}

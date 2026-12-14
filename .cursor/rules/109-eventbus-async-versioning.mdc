@@ -1,5 +1,5 @@
 ---
-description: Cross.EventBus multi-async SemVer cascade and sibling PackageReference rules
+description: Cross.EventBus multi-async SemVer cascade — exclusive breaking rules + PackageReference only
 alwaysApply: true
 ---
 
@@ -7,24 +7,20 @@ alwaysApply: true
 
 ## Sibling dependencies
 
-- Между пакетами `Cross.EventBus*` — **только** `PackageReference` с коридором, например:
-  `Version="[1.0.0,2.0.0)"`
-- **Никогда** не ставить `ProjectReference` между sibling-пакетами ради CI/локальной сборки.
+- Между пакетами `Cross.EventBus*` — **только** `PackageReference` с коридором, например `Version="[1.0.0,2.0.0)"`.
+- **Никогда** не ставить `ProjectReference` между sibling-пакетами ради CI.
 - Local/CI: bootstrap в `./artifacts/nuget` + restore с этим source.
 
-## Breaking cascade (`dotnet-multi-async.yml`)
+## Breaking — не независимые флаги, а взаимоисключающая цепочка
 
-Не выдумывать другие bump'ы. Ровно так:
+Оценивать **сверху вниз**. Срабатывает **ровно один** breaking-tier (или ни одного).
 
-```
-breaking_contract = Contract path + BREAKING.md
-                     → major all five: major +1
+| Приоритет | Условие | Исключения | Bump | Сброс `x.y.z` |
+|---|---|---|---|---|
+| 1 | Contract path + `BREAKING.md` | — | **major +1** на все пять пакетов | `(x+1).0.0` |
+| 2 | EventBus path + `BREAKING.md` | **только если нет** Contract path | EventBus + **все leaves**: major без изменений, **minor +1** | `x.(y+1).0` |
+| 3 | `BREAKING.md` + изменённый leaf | **только если нет** Contract path **и нет** EventBus path | **patch** на этот leaf | `x.y.(z+1)` |
 
-breaking_eventbus = EventBus path + BREAKING.md + !Contract
-                     → EventBus + leaf cascade: major unchanged, minor +1
+Имена outputs (`breaking_contract` / `breaking_eventbus` / `breaking_leaf`) — ярлыки этих **взаимоисключающих** веток, не три ортогональных флага.
 
-breaking_leaf     = BREAKING.md + !Contract + !EventBus
-                     → patch on changed leaf only
-```
-
-Без этих breaking-флагов: patch только на пакеты с изменёнными paths.
+Без срабатывания tier 1–3: patch только на пакеты с изменёнными paths.
