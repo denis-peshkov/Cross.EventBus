@@ -53,8 +53,8 @@ jobs:
       eventbus_breaking: ${{ steps.filter.outputs.eventbus == 'true' && steps.filter.outputs.contract != 'true' && steps.filter.outputs.breaking_doc == 'true' }}
       leaf_breaking: ${{ steps.filter.outputs.breaking_doc == 'true' && steps.filter.outputs.contract != 'true' && steps.filter.outputs.eventbus != 'true' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@v3
+      - uses: actions/checkout@v5
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           filters: |
@@ -91,7 +91,7 @@ jobs:
       QUALITY_GATE_WAIT: ${{ github.event_name == 'pull_request' }}
       ASSEMBLY_DESCRIPTION: 'Cross.EventBus integration-event bus for .NET. Facade plus RabbitMQ and Azure transports. See nuget.org/packages/Cross.EventBus'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # Disabling shallow clones is recommended for improving the relevancy of reporting
           # Avoid persisting GITHUB_TOKEN so tag push can authenticate as TAGTOKEN (admin ruleset bypass).

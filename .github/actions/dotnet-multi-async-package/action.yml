@@ -30,7 +30,7 @@ runs:
   # Caller step must pass env TAGTOKEN: ${{ secrets.TAGTOKEN }} (not an input — secrets stay out of with:).
   steps:
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # Disabling shallow clones is recommended for improving the relevancy of reporting
           # Avoid persisting GITHUB_TOKEN so tag push can authenticate as TAGTOKEN (admin ruleset bypass).
