@@ -34,8 +34,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Cross.EventBus.Contract" Version="[1.0.0,2.0.0)" />
-    <PackageReference Include="Cross.EventBus" Version="[1.0.0,2.0.0)" />
+    <PackageReference Include="Cross.EventBus.Contract" Version="[0.0.0,1.0.0)" />
+    <PackageReference Include="Cross.EventBus" Version="[0.0.0,1.0.0)" />
 
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="$(MicrosoftEntityFrameworkCoreVersion)" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="$(MicrosoftEntityFrameworkCoreVersion)" />

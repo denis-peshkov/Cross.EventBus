@@ -51,7 +51,7 @@ runs:
           github_token: ${{ github.token }}
           tag_prefix: ${{ inputs.tag_prefix }}
           default_bump: ${{ inputs.bump }}
-          default_version: 1.0.0
+          default_version: 0.0.0
           release_branches: master
           dry_run: true
 

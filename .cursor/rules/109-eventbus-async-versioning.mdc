@@ -7,7 +7,7 @@ alwaysApply: true
 
 ## Sibling dependencies
 
-- Между пакетами `Cross.EventBus*` — **только** `PackageReference` с коридором, например `Version="[1.0.0,2.0.0)"`.
+- Между пакетами `Cross.EventBus*` — **только** `PackageReference` с коридором, например `Version="[0.0.0,1.0.0)"`.
 - **Никогда** не ставить `ProjectReference` между sibling-пакетами ради CI.
 - Local/CI: bootstrap в `./artifacts/nuget` + restore с этим source.
 

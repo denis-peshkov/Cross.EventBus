@@ -151,7 +151,7 @@ jobs:
               | sort -n \
               | tail -n1
           )"
-          current_major="${current_major:-1}"
+          current_major="${current_major:-0}"
 
           # Only Contract BREAKING opens the next major corridor for all sibling PackageReferences.
           if [[ "${BREAKING_CONTRACT}" == "true" ]]; then

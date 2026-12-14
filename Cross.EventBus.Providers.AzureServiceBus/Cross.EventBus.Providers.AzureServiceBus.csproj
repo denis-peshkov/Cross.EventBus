@@ -59,8 +59,8 @@
 
   <ItemGroup>
     <PackageReference Include="Cross.DependencyInjection" Version="8.0.0" />
-    <PackageReference Include="Cross.EventBus.Contract" Version="[1.0.0,2.0.0)" />
-    <PackageReference Include="Cross.EventBus" Version="[1.0.0,2.0.0)" />
+    <PackageReference Include="Cross.EventBus.Contract" Version="[0.0.0,1.0.0)" />
+    <PackageReference Include="Cross.EventBus" Version="[0.0.0,1.0.0)" />
 
     <PackageReference Include="AspNetCore.HealthChecks.AzureServiceBus" Version="$(AspNetCoreHealthChecksAzureServiceBusVersion)" />
     <PackageReference Include="Azure.Messaging.ServiceBus" Version="$(AzureMessagingServiceBusVersion)" />
