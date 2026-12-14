@@ -1,0 +1,30 @@
+---
+description: Cross.EventBus multi-async SemVer cascade and sibling PackageReference rules
+alwaysApply: true
+---
+
+# EventBus multi-async versioning (канон)
+
+## Sibling dependencies
+
+- Между пакетами `Cross.EventBus*` — **только** `PackageReference` с коридором, например:
+  `Version="[1.0.0,2.0.0)"`
+- **Никогда** не ставить `ProjectReference` между sibling-пакетами ради CI/локальной сборки.
+- Local/CI: bootstrap в `./artifacts/nuget` + restore с этим source.
+
+## Breaking cascade (`dotnet-multi-async.yml`)
+
+Не выдумывать другие bump'ы. Ровно так:
+
+```
+breaking_contract = Contract path + BREAKING.md
+                     → major all five: major +1
+
+breaking_eventbus = EventBus path + BREAKING.md + !Contract
+                     → EventBus + leaf cascade: major unchanged, minor +1
+
+breaking_leaf     = BREAKING.md + !Contract + !EventBus
+                     → patch on changed leaf only
+```
+
+Без этих breaking-флагов: patch только на пакеты с изменёнными paths.

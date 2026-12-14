@@ -13,6 +13,14 @@ alwaysApply: false
 
 # NuGet packaging и multi-targeting
 
+## Sibling packages in this repo (обязательно)
+
+- Между пакетами `Cross.EventBus*` в solution — **только** `PackageReference` с SemVer-коридором, например:
+  `<PackageReference Include="Cross.EventBus.Contract" Version="[1.0.0,2.0.0)" />`
+- **Запрещено** заменять sibling-зависимости на `ProjectReference` «чтобы собралось в CI».
+- Локальный/CI restore siblings — через feed `./artifacts/nuget` (bootstrap в workflow; `NuGet.config` может быть gitignore).
+- Microsoft.Extensions.* у consumers (Providers / IEL) по TFM **выравнивать** с `Cross.EventBus`, иначе CS1705 при сборке против local nupkg.
+
 ## Target frameworks
 
 - `TargetFrameworks` библиотеки совпадают с группами `lib\` и `<dependencies>` в `config.nuspec`.

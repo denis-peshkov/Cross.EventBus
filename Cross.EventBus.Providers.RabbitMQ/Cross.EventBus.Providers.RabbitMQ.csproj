@@ -16,30 +16,45 @@
     <RabbitMQClientVersion>6.8.1</RabbitMQClientVersion>
     <AspNetCoreHealthChecksRabbitmqVersion>7.0.0</AspNetCoreHealthChecksRabbitmqVersion>
     <MicrosoftExtLoggingAbstractionsVersion>8.0.3</MicrosoftExtLoggingAbstractionsVersion>
+    <MicrosoftExtDependencyInjectionAbstractionsVersion>8.0.2</MicrosoftExtDependencyInjectionAbstractionsVersion>
+    <MicrosoftExtHostingAbstractionsVersion>8.0.1</MicrosoftExtHostingAbstractionsVersion>
+    <MicrosoftExtConfigurationAbstractionsVersion>8.0.0</MicrosoftExtConfigurationAbstractionsVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
     <RabbitMQClientVersion>6.8.1</RabbitMQClientVersion>
     <AspNetCoreHealthChecksRabbitmqVersion>8.0.2</AspNetCoreHealthChecksRabbitmqVersion>
     <MicrosoftExtLoggingAbstractionsVersion>8.0.3</MicrosoftExtLoggingAbstractionsVersion>
+    <MicrosoftExtDependencyInjectionAbstractionsVersion>8.0.2</MicrosoftExtDependencyInjectionAbstractionsVersion>
+    <MicrosoftExtHostingAbstractionsVersion>8.0.1</MicrosoftExtHostingAbstractionsVersion>
+    <MicrosoftExtConfigurationAbstractionsVersion>8.0.0</MicrosoftExtConfigurationAbstractionsVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net9.0'">
     <RabbitMQClientVersion>6.8.1</RabbitMQClientVersion>
     <AspNetCoreHealthChecksRabbitmqVersion>8.0.2</AspNetCoreHealthChecksRabbitmqVersion>
     <MicrosoftExtLoggingAbstractionsVersion>9.0.23</MicrosoftExtLoggingAbstractionsVersion>
+    <MicrosoftExtDependencyInjectionAbstractionsVersion>9.0.23</MicrosoftExtDependencyInjectionAbstractionsVersion>
+    <MicrosoftExtHostingAbstractionsVersion>9.0.23</MicrosoftExtHostingAbstractionsVersion>
+    <MicrosoftExtConfigurationAbstractionsVersion>9.0.23</MicrosoftExtConfigurationAbstractionsVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <RabbitMQClientVersion>6.8.1</RabbitMQClientVersion>
     <AspNetCoreHealthChecksRabbitmqVersion>8.0.2</AspNetCoreHealthChecksRabbitmqVersion>
     <MicrosoftExtLoggingAbstractionsVersion>10.0.16</MicrosoftExtLoggingAbstractionsVersion>
+    <MicrosoftExtDependencyInjectionAbstractionsVersion>10.0.16</MicrosoftExtDependencyInjectionAbstractionsVersion>
+    <MicrosoftExtHostingAbstractionsVersion>10.0.16</MicrosoftExtHostingAbstractionsVersion>
+    <MicrosoftExtConfigurationAbstractionsVersion>10.0.16</MicrosoftExtConfigurationAbstractionsVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0'">
     <RabbitMQClientVersion>6.8.1</RabbitMQClientVersion>
     <AspNetCoreHealthChecksRabbitmqVersion>8.0.2</AspNetCoreHealthChecksRabbitmqVersion>
     <MicrosoftExtLoggingAbstractionsVersion>11.0.1</MicrosoftExtLoggingAbstractionsVersion>
+    <MicrosoftExtDependencyInjectionAbstractionsVersion>11.0.1</MicrosoftExtDependencyInjectionAbstractionsVersion>
+    <MicrosoftExtHostingAbstractionsVersion>11.0.1</MicrosoftExtHostingAbstractionsVersion>
+    <MicrosoftExtConfigurationAbstractionsVersion>11.0.1</MicrosoftExtConfigurationAbstractionsVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -48,6 +63,9 @@
     <PackageReference Include="Cross.EventBus" Version="[1.0.0,2.0.0)" />
 
     <PackageReference Include="AspNetCore.HealthChecks.Rabbitmq" Version="$(AspNetCoreHealthChecksRabbitmqVersion)" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="$(MicrosoftExtConfigurationAbstractionsVersion)" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(MicrosoftExtDependencyInjectionAbstractionsVersion)" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="$(MicrosoftExtHostingAbstractionsVersion)" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="$(MicrosoftExtLoggingAbstractionsVersion)" />
     <PackageReference Include="Polly" Version="7.2.3" />
     <PackageReference Include="RabbitMQ.Client" Version="$(RabbitMQClientVersion)" />

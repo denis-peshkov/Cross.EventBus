@@ -16,6 +16,8 @@
     <AzureMessagingServiceBusVersion>7.20.1</AzureMessagingServiceBusVersion>
     <AspNetCoreHealthChecksAzureServiceBusVersion>7.0.0</AspNetCoreHealthChecksAzureServiceBusVersion>
     <MicrosoftExtDependencyInjectionAbstractionsVersion>8.0.2</MicrosoftExtDependencyInjectionAbstractionsVersion>
+    <MicrosoftExtHostingAbstractionsVersion>8.0.1</MicrosoftExtHostingAbstractionsVersion>
+    <MicrosoftExtConfigurationAbstractionsVersion>8.0.0</MicrosoftExtConfigurationAbstractionsVersion>
     <MicrosoftExtDiagnosticsHealthChecksVersion>7.0.20</MicrosoftExtDiagnosticsHealthChecksVersion>
     <MicrosoftExtLoggingAbstractionsVersion>8.0.3</MicrosoftExtLoggingAbstractionsVersion>
     <SerilogAspNetCoreVersion>7.0.0</SerilogAspNetCoreVersion>
@@ -25,6 +27,8 @@
     <AzureMessagingServiceBusVersion>7.20.1</AzureMessagingServiceBusVersion>
     <AspNetCoreHealthChecksAzureServiceBusVersion>8.0.1</AspNetCoreHealthChecksAzureServiceBusVersion>
     <MicrosoftExtDependencyInjectionAbstractionsVersion>8.0.2</MicrosoftExtDependencyInjectionAbstractionsVersion>
+    <MicrosoftExtHostingAbstractionsVersion>8.0.1</MicrosoftExtHostingAbstractionsVersion>
+    <MicrosoftExtConfigurationAbstractionsVersion>8.0.0</MicrosoftExtConfigurationAbstractionsVersion>
     <MicrosoftExtDiagnosticsHealthChecksVersion>8.0.34</MicrosoftExtDiagnosticsHealthChecksVersion>
     <MicrosoftExtLoggingAbstractionsVersion>8.0.3</MicrosoftExtLoggingAbstractionsVersion>
     <SerilogAspNetCoreVersion>8.0.3</SerilogAspNetCoreVersion>
@@ -34,6 +38,8 @@
     <AzureMessagingServiceBusVersion>7.20.1</AzureMessagingServiceBusVersion>
     <AspNetCoreHealthChecksAzureServiceBusVersion>9.0.0</AspNetCoreHealthChecksAzureServiceBusVersion>
     <MicrosoftExtDependencyInjectionAbstractionsVersion>9.0.23</MicrosoftExtDependencyInjectionAbstractionsVersion>
+    <MicrosoftExtHostingAbstractionsVersion>9.0.23</MicrosoftExtHostingAbstractionsVersion>
+    <MicrosoftExtConfigurationAbstractionsVersion>9.0.23</MicrosoftExtConfigurationAbstractionsVersion>
     <MicrosoftExtDiagnosticsHealthChecksVersion>9.0.23</MicrosoftExtDiagnosticsHealthChecksVersion>
     <MicrosoftExtLoggingAbstractionsVersion>9.0.23</MicrosoftExtLoggingAbstractionsVersion>
     <SerilogAspNetCoreVersion>9.0.0</SerilogAspNetCoreVersion>
@@ -43,6 +49,8 @@
     <AzureMessagingServiceBusVersion>7.20.1</AzureMessagingServiceBusVersion>
     <AspNetCoreHealthChecksAzureServiceBusVersion>9.0.0</AspNetCoreHealthChecksAzureServiceBusVersion>
     <MicrosoftExtDependencyInjectionAbstractionsVersion>10.0.16</MicrosoftExtDependencyInjectionAbstractionsVersion>
+    <MicrosoftExtHostingAbstractionsVersion>10.0.16</MicrosoftExtHostingAbstractionsVersion>
+    <MicrosoftExtConfigurationAbstractionsVersion>10.0.16</MicrosoftExtConfigurationAbstractionsVersion>
     <MicrosoftExtDiagnosticsHealthChecksVersion>10.0.16</MicrosoftExtDiagnosticsHealthChecksVersion>
     <MicrosoftExtLoggingAbstractionsVersion>10.0.16</MicrosoftExtLoggingAbstractionsVersion>
     <SerilogAspNetCoreVersion>10.0.0</SerilogAspNetCoreVersion>
@@ -52,6 +60,8 @@
     <AzureMessagingServiceBusVersion>7.20.1</AzureMessagingServiceBusVersion>
     <AspNetCoreHealthChecksAzureServiceBusVersion>9.0.0</AspNetCoreHealthChecksAzureServiceBusVersion>
     <MicrosoftExtDependencyInjectionAbstractionsVersion>11.0.1</MicrosoftExtDependencyInjectionAbstractionsVersion>
+    <MicrosoftExtHostingAbstractionsVersion>11.0.1</MicrosoftExtHostingAbstractionsVersion>
+    <MicrosoftExtConfigurationAbstractionsVersion>11.0.1</MicrosoftExtConfigurationAbstractionsVersion>
     <MicrosoftExtDiagnosticsHealthChecksVersion>11.0.1</MicrosoftExtDiagnosticsHealthChecksVersion>
     <MicrosoftExtLoggingAbstractionsVersion>11.0.1</MicrosoftExtLoggingAbstractionsVersion>
     <SerilogAspNetCoreVersion>11.0.1</SerilogAspNetCoreVersion>
@@ -64,8 +74,10 @@
 
     <PackageReference Include="AspNetCore.HealthChecks.AzureServiceBus" Version="$(AspNetCoreHealthChecksAzureServiceBusVersion)" />
     <PackageReference Include="Azure.Messaging.ServiceBus" Version="$(AzureMessagingServiceBusVersion)" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="$(MicrosoftExtConfigurationAbstractionsVersion)" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(MicrosoftExtDependencyInjectionAbstractionsVersion)" />
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="$(MicrosoftExtDiagnosticsHealthChecksVersion)" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="$(MicrosoftExtHostingAbstractionsVersion)" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="$(MicrosoftExtLoggingAbstractionsVersion)" />
     <PackageReference Include="Polly" Version="7.2.3" />
     <PackageReference Include="Serilog.AspNetCore" Version="$(SerilogAspNetCoreVersion)" />
