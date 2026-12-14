@@ -1,37 +1,34 @@
-# Reusable: bump per-package SemVer, pack, optional tag + NuGet push.
-# Called from dotnet-multi-async.yml with declarative if.
-name: .NET (multi-async package)
+# Composite template (not a workflow): bump per-package SemVer, pack, optional tag + NuGet push.
+# Called from steps in .github/workflows/dotnet-multi-async.yml.
+name: Pack async package
+description: Bump per-package SemVer, nuget pack, optional git tag and NuGet push
 
-on:
-  workflow_call:
-    inputs:
-      package_id:
-        required: true
-        type: string
-      nuspec:
-        required: true
-        type: string
-      tag_prefix:
-        required: true
-        type: string
-        description: 'Git tag prefix, e.g. Cross.EventBus.Providers.RabbitMQ/v'
-      bump:
-        required: true
-        type: string
-        description: 'major | minor | patch'
-      artifact_name:
-        required: true
-        type: string
+inputs:
+  package_id:
+    required: true
+    description: NuGet package id
+  nuspec:
+    required: true
+    description: Path to config.nuspec
+  tag_prefix:
+    required: true
+    description: 'Git tag prefix, e.g. Cross.EventBus.Providers.RabbitMQ/v'
+  bump:
+    required: true
+    description: 'major | minor | patch'
+  artifact_name:
+    required: true
+    description: build job artifact name with bin/Release and nuspec
 
-jobs:
-  pack:
-    runs-on: ubuntu-22.04 # ubuntu-latest
-
-    permissions: # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#defining-access-for-the-github_token-scopes
-      contents: write
-      id-token: write
-
-    steps:
+runs:
+  using: composite
+  # Caller job must set permissions: # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#defining-access-for-the-github_token-scopes
+  #   contents: write
+  #   id-token: write
+  # Set on the caller job
+  # runs-on: ubuntu-22.04 # ubuntu-latest
+  # Caller step must pass env TAGTOKEN: ${{ secrets.TAGTOKEN }} (not an input — secrets stay out of with:).
+  steps:
 
       - uses: actions/checkout@v4
         with:
@@ -51,7 +48,7 @@ jobs:
         id: semver
         uses: mathieudutour/github-tag-action@v6.2
         with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
+          github_token: ${{ github.token }}
           tag_prefix: ${{ inputs.tag_prefix }}
           default_bump: ${{ inputs.bump }}
           default_version: 1.0.0
@@ -59,23 +56,24 @@ jobs:
           dry_run: true
 
       - name: Nuget Pack
+        shell: bash
         run: nuget pack ${{ inputs.nuspec }} -Symbols -Version ${{ steps.semver.outputs.new_version }}
 
       - name: Create per-package tag
         if: github.ref == 'refs/heads/master' && steps.semver.outputs.new_version != ''
+        shell: bash
         run: git tag ${{ inputs.tag_prefix }}${{ steps.semver.outputs.new_version }}
 
       - name: Push per-package git Tag
         if: >
           github.ref == 'refs/heads/master' &&
           steps.semver.outputs.new_version != ''
+        shell: bash
         run: >
           git config --global user.name 'Denis Peshkov' &&
           git config --global user.email 'denis.peshkov@outlook.com' &&
           git remote set-url origin https://x-access-token:${TAGTOKEN}@github.com/${{ github.repository }} &&
           git push origin ${{ inputs.tag_prefix }}${{ steps.semver.outputs.new_version }}
-        env:
-          TAGTOKEN: ${{ secrets.TAGTOKEN }}
 
       - name: NuGet Login (OIDC → temp API key)
         if: >
@@ -94,6 +92,7 @@ jobs:
           startsWith(github.ref, 'refs/heads/release/') ||
           startsWith(github.ref, 'refs/heads/hotfix/') ||
           github.ref == 'refs/heads/dev'
+        shell: bash
         run: >
           nuget push **/${{ inputs.package_id }}.${{ steps.semver.outputs.new_version }}.symbols.nupkg
           -ApiKey ${{ steps.nuget-login.outputs.NUGET_API_KEY }}

@@ -185,14 +185,20 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.contract_breaking == 'true'
-    uses: ./.github/workflows/dotnet-multi-async-package.yml
-    with:
-      package_id: Cross.EventBus.Contract
-      nuspec: Cross.EventBus.Contract/config.nuspec
-      tag_prefix: Cross.EventBus.Contract/v
-      bump: major
-      artifact_name: build-binaries
-    secrets: inherit
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.Contract
+          nuspec: Cross.EventBus.Contract/config.nuspec
+          tag_prefix: Cross.EventBus.Contract/v
+          bump: major
+          artifact_name: build-binaries
 
   publish-cb-eventbus:
     name: 'BREAKING Contract → major EventBus'
@@ -201,14 +207,20 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.contract_breaking == 'true'
-    uses: ./.github/workflows/dotnet-multi-async-package.yml
-    with:
-      package_id: Cross.EventBus
-      nuspec: Cross.EventBus/config.nuspec
-      tag_prefix: Cross.EventBus/v
-      bump: major
-      artifact_name: build-binaries
-    secrets: inherit
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus
+          nuspec: Cross.EventBus/config.nuspec
+          tag_prefix: Cross.EventBus/v
+          bump: major
+          artifact_name: build-binaries
 
   publish-cb-rabbit:
     name: 'BREAKING Contract → major RabbitMQ'
@@ -217,14 +229,20 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.contract_breaking == 'true'
-    uses: ./.github/workflows/dotnet-multi-async-package.yml
-    with:
-      package_id: Cross.EventBus.Providers.RabbitMQ
-      nuspec: Cross.EventBus.Providers.RabbitMQ/config.nuspec
-      tag_prefix: Cross.EventBus.Providers.RabbitMQ/v
-      bump: major
-      artifact_name: build-binaries
-    secrets: inherit
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.Providers.RabbitMQ
+          nuspec: Cross.EventBus.Providers.RabbitMQ/config.nuspec
+          tag_prefix: Cross.EventBus.Providers.RabbitMQ/v
+          bump: major
+          artifact_name: build-binaries
 
   publish-cb-azure:
     name: 'BREAKING Contract → major Azure'
@@ -233,14 +251,20 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.contract_breaking == 'true'
-    uses: ./.github/workflows/dotnet-multi-async-package.yml
-    with:
-      package_id: Cross.EventBus.Providers.AzureServiceBus
-      nuspec: Cross.EventBus.Providers.AzureServiceBus/config.nuspec
-      tag_prefix: Cross.EventBus.Providers.AzureServiceBus/v
-      bump: major
-      artifact_name: build-binaries
-    secrets: inherit
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.Providers.AzureServiceBus
+          nuspec: Cross.EventBus.Providers.AzureServiceBus/config.nuspec
+          tag_prefix: Cross.EventBus.Providers.AzureServiceBus/v
+          bump: major
+          artifact_name: build-binaries
 
   publish-cb-iel:
     name: 'BREAKING Contract → major IEL'
@@ -249,14 +273,20 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.contract_breaking == 'true'
-    uses: ./.github/workflows/dotnet-multi-async-package.yml
-    with:
-      package_id: Cross.EventBus.IntegrationEventLog
-      nuspec: Cross.EventBus.IntegrationEventLog/config.nuspec
-      tag_prefix: Cross.EventBus.IntegrationEventLog/v
-      bump: major
-      artifact_name: build-binaries
-    secrets: inherit
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.IntegrationEventLog
+          nuspec: Cross.EventBus.IntegrationEventLog/config.nuspec
+          tag_prefix: Cross.EventBus.IntegrationEventLog/v
+          bump: major
+          artifact_name: build-binaries
 
   # ---- EventBus BREAKING (no Contract path) → minor downstream ----
   publish-eb-eventbus:
@@ -266,14 +296,20 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.eventbus_breaking == 'true'
-    uses: ./.github/workflows/dotnet-multi-async-package.yml
-    with:
-      package_id: Cross.EventBus
-      nuspec: Cross.EventBus/config.nuspec
-      tag_prefix: Cross.EventBus/v
-      bump: minor
-      artifact_name: build-binaries
-    secrets: inherit
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus
+          nuspec: Cross.EventBus/config.nuspec
+          tag_prefix: Cross.EventBus/v
+          bump: minor
+          artifact_name: build-binaries
 
   publish-eb-rabbit:
     name: 'BREAKING EventBus → minor RabbitMQ'
@@ -282,14 +318,20 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.eventbus_breaking == 'true'
-    uses: ./.github/workflows/dotnet-multi-async-package.yml
-    with:
-      package_id: Cross.EventBus.Providers.RabbitMQ
-      nuspec: Cross.EventBus.Providers.RabbitMQ/config.nuspec
-      tag_prefix: Cross.EventBus.Providers.RabbitMQ/v
-      bump: minor
-      artifact_name: build-binaries
-    secrets: inherit
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.Providers.RabbitMQ
+          nuspec: Cross.EventBus.Providers.RabbitMQ/config.nuspec
+          tag_prefix: Cross.EventBus.Providers.RabbitMQ/v
+          bump: minor
+          artifact_name: build-binaries
 
   publish-eb-azure:
     name: 'BREAKING EventBus → minor Azure'
@@ -298,14 +340,20 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.eventbus_breaking == 'true'
-    uses: ./.github/workflows/dotnet-multi-async-package.yml
-    with:
-      package_id: Cross.EventBus.Providers.AzureServiceBus
-      nuspec: Cross.EventBus.Providers.AzureServiceBus/config.nuspec
-      tag_prefix: Cross.EventBus.Providers.AzureServiceBus/v
-      bump: minor
-      artifact_name: build-binaries
-    secrets: inherit
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.Providers.AzureServiceBus
+          nuspec: Cross.EventBus.Providers.AzureServiceBus/config.nuspec
+          tag_prefix: Cross.EventBus.Providers.AzureServiceBus/v
+          bump: minor
+          artifact_name: build-binaries
 
   publish-eb-iel:
     name: 'BREAKING EventBus → minor IEL'
@@ -314,14 +362,20 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.eventbus_breaking == 'true'
-    uses: ./.github/workflows/dotnet-multi-async-package.yml
-    with:
-      package_id: Cross.EventBus.IntegrationEventLog
-      nuspec: Cross.EventBus.IntegrationEventLog/config.nuspec
-      tag_prefix: Cross.EventBus.IntegrationEventLog/v
-      bump: minor
-      artifact_name: build-binaries
-    secrets: inherit
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.IntegrationEventLog
+          nuspec: Cross.EventBus.IntegrationEventLog/config.nuspec
+          tag_prefix: Cross.EventBus.IntegrationEventLog/v
+          bump: minor
+          artifact_name: build-binaries
 
   # ---- Leaves (async) — excluded when Contract/EventBus BREAKING cascade runs ----
   publish-rabbit:
@@ -333,14 +387,20 @@ jobs:
       needs.changes.outputs.rabbit == 'true' &&
       needs.changes.outputs.contract_breaking != 'true' &&
       needs.changes.outputs.eventbus_breaking != 'true'
-    uses: ./.github/workflows/dotnet-multi-async-package.yml
-    with:
-      package_id: Cross.EventBus.Providers.RabbitMQ
-      nuspec: Cross.EventBus.Providers.RabbitMQ/config.nuspec
-      tag_prefix: Cross.EventBus.Providers.RabbitMQ/v
-      bump: ${{ needs.changes.outputs.leaf_breaking == 'true' && 'minor' || 'patch' }}
-      artifact_name: build-binaries
-    secrets: inherit
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.Providers.RabbitMQ
+          nuspec: Cross.EventBus.Providers.RabbitMQ/config.nuspec
+          tag_prefix: Cross.EventBus.Providers.RabbitMQ/v
+          bump: ${{ needs.changes.outputs.leaf_breaking == 'true' && 'minor' || 'patch' }}
+          artifact_name: build-binaries
 
   publish-azure:
     name: Publish Azure (leaf)
@@ -351,14 +411,20 @@ jobs:
       needs.changes.outputs.azure == 'true' &&
       needs.changes.outputs.contract_breaking != 'true' &&
       needs.changes.outputs.eventbus_breaking != 'true'
-    uses: ./.github/workflows/dotnet-multi-async-package.yml
-    with:
-      package_id: Cross.EventBus.Providers.AzureServiceBus
-      nuspec: Cross.EventBus.Providers.AzureServiceBus/config.nuspec
-      tag_prefix: Cross.EventBus.Providers.AzureServiceBus/v
-      bump: ${{ needs.changes.outputs.leaf_breaking == 'true' && 'minor' || 'patch' }}
-      artifact_name: build-binaries
-    secrets: inherit
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.Providers.AzureServiceBus
+          nuspec: Cross.EventBus.Providers.AzureServiceBus/config.nuspec
+          tag_prefix: Cross.EventBus.Providers.AzureServiceBus/v
+          bump: ${{ needs.changes.outputs.leaf_breaking == 'true' && 'minor' || 'patch' }}
+          artifact_name: build-binaries
 
   publish-iel:
     name: Publish IEL (leaf)
@@ -369,14 +435,20 @@ jobs:
       needs.changes.outputs.iel == 'true' &&
       needs.changes.outputs.contract_breaking != 'true' &&
       needs.changes.outputs.eventbus_breaking != 'true'
-    uses: ./.github/workflows/dotnet-multi-async-package.yml
-    with:
-      package_id: Cross.EventBus.IntegrationEventLog
-      nuspec: Cross.EventBus.IntegrationEventLog/config.nuspec
-      tag_prefix: Cross.EventBus.IntegrationEventLog/v
-      bump: ${{ needs.changes.outputs.leaf_breaking == 'true' && 'minor' || 'patch' }}
-      artifact_name: build-binaries
-    secrets: inherit
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.IntegrationEventLog
+          nuspec: Cross.EventBus.IntegrationEventLog/config.nuspec
+          tag_prefix: Cross.EventBus.IntegrationEventLog/v
+          bump: ${{ needs.changes.outputs.leaf_breaking == 'true' && 'minor' || 'patch' }}
+          artifact_name: build-binaries
 
   # ---- Non-breaking Contract / EventBus only ----
   publish-contract-patch:
@@ -387,14 +459,20 @@ jobs:
       needs.build.result == 'success' &&
       needs.changes.outputs.contract == 'true' &&
       needs.changes.outputs.contract_breaking != 'true'
-    uses: ./.github/workflows/dotnet-multi-async-package.yml
-    with:
-      package_id: Cross.EventBus.Contract
-      nuspec: Cross.EventBus.Contract/config.nuspec
-      tag_prefix: Cross.EventBus.Contract/v
-      bump: patch
-      artifact_name: build-binaries
-    secrets: inherit
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.Contract
+          nuspec: Cross.EventBus.Contract/config.nuspec
+          tag_prefix: Cross.EventBus.Contract/v
+          bump: patch
+          artifact_name: build-binaries
 
   publish-eventbus-patch:
     name: Publish EventBus (patch)
@@ -405,11 +483,17 @@ jobs:
       needs.changes.outputs.eventbus == 'true' &&
       needs.changes.outputs.contract_breaking != 'true' &&
       needs.changes.outputs.eventbus_breaking != 'true'
-    uses: ./.github/workflows/dotnet-multi-async-package.yml
-    with:
-      package_id: Cross.EventBus
-      nuspec: Cross.EventBus/config.nuspec
-      tag_prefix: Cross.EventBus/v
-      bump: patch
-      artifact_name: build-binaries
-    secrets: inherit
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus
+          nuspec: Cross.EventBus/config.nuspec
+          tag_prefix: Cross.EventBus/v
+          bump: patch
+          artifact_name: build-binaries
