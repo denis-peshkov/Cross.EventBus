@@ -55,6 +55,9 @@ runs:
           release_branches: master
           dry_run: true
 
+      - name: Update nuspec version
+        uses: denis-peshkov/update-nuspec-action@v2
+
       - name: Nuget Pack
         shell: bash
         run: nuget pack ${{ inputs.nuspec }} -Symbols -Version ${{ steps.semver.outputs.new_version }}

@@ -131,7 +131,8 @@ jobs:
       # Local feed version = Contract major from tags (+1 if breaking_contract). Rewrites sibling
       # PackageReference corridors in the working tree — no manual csproj corridor bumps.
       # NuGet.config is gitignored — pass --source explicitly.
-      - name: Bootstrap sibling packages into local feed
+      - name: Compute local feed corridor
+        id: local_feed
         env:
           BREAKING_CONTRACT: ${{ needs.changes.outputs.breaking_contract }}
           BREAKING_EVENTBUS: ${{ needs.changes.outputs.breaking_eventbus }}
@@ -163,6 +164,7 @@ jobs:
           next_major=$((major + 1))
           corridor="[${local_ver},${next_major}.0.0)"
           echo "Contract tag major=${current_major} → local_ver=${local_ver} corridor=${corridor}"
+          echo "local_ver=${local_ver}" >> "$GITHUB_OUTPUT"
 
           # Align working-tree PackageReference ranges with the computed corridor (CI only; not committed).
           while IFS= read -r -d '' csproj; do
@@ -171,6 +173,15 @@ jobs:
               "$csproj"
           done < <(find . -name '*.csproj' -print0)
 
+      # Fill nuspec <dependencies> from csproj before bootstrap pack (committed nuspecs stay empty).
+      - name: Update nuspec dependencies
+        uses: denis-peshkov/update-nuspec-action@v2
+
+      - name: Bootstrap sibling packages into local feed
+        env:
+          LOCAL_VER: ${{ steps.local_feed.outputs.local_ver }}
+        run: |
+          set -euo pipefail
           mkdir -p artifacts/nuget
           pack_local() {
             local proj="$1"
@@ -178,8 +189,8 @@ jobs:
             dotnet restore "$proj" \
               --source ./artifacts/nuget \
               --source https://api.nuget.org/v3/index.json
-            dotnet build "$proj" --configuration "$BUILD_CONFIG" --no-restore -p:Version="$local_ver"
-            nuget pack "$nuspec" -Version "$local_ver" -OutputDirectory artifacts/nuget
+            dotnet build "$proj" --configuration "$BUILD_CONFIG" --no-restore -p:Version="$LOCAL_VER"
+            nuget pack "$nuspec" -Version "$LOCAL_VER" -OutputDirectory artifacts/nuget
           }
           pack_local Cross.EventBus.Contract/Cross.EventBus.Contract.csproj Cross.EventBus.Contract/config.nuspec
           pack_local Cross.EventBus/Cross.EventBus.csproj Cross.EventBus/config.nuspec
@@ -188,38 +199,39 @@ jobs:
           pack_local Cross.EventBus.IntegrationEventLog/Cross.EventBus.IntegrationEventLog.csproj Cross.EventBus.IntegrationEventLog/config.nuspec
 
       - name: Restore dependencies
-        run: >
-          dotnet restore
-          --source ./artifacts/nuget
-          --source https://api.nuget.org/v3/index.json
+        run: |
+          dotnet restore \
+            --source ./artifacts/nuget \
+            --source https://api.nuget.org/v3/index.json
 
 
       - name: Build
+        # | + \ : same indent; run: > with deeper -p: lines keeps newlines → bash 127 on -p:…
         run: |
-          dotnet build ${{ env.SOLUTION }} -c ${{ env.BUILD_CONFIG }} --no-restore \
-            -p:Configuration=${{ env.BUILD_CONFIG }} \
-            -p:Version=${GitVersion_SemVer} \
-            -p:AssemblyVersion=${GitVersion_AssemblySemVer} \
-            -p:FileVersion=${GitVersion_AssemblySemFileVer} \
-            -p:InformationalVersion=${GitVersion_InformationalVersion} \
+          dotnet build "$SOLUTION" -c "$BUILD_CONFIG" --no-restore \
+            -p:Configuration="$BUILD_CONFIG" \
+            -p:Version="${GitVersion_SemVer}" \
+            -p:AssemblyVersion="${GitVersion_AssemblySemVer}" \
+            -p:FileVersion="${GitVersion_AssemblySemFileVer}" \
+            -p:InformationalVersion="${GitVersion_InformationalVersion}" \
             -p:Company="Denis Peshkov" \
             -p:Product="Cross.EventBus" \
-            -p:Description="${{ env.ASSEMBLY_DESCRIPTION }}" \
+            -p:Description="$ASSEMBLY_DESCRIPTION" \
             -p:RepositoryUrl="https://github.com/denis-peshkov/Cross.EventBus.git" \
             -p:RepositoryType=git \
             -p:CLSCompliant=true \
             -p:NeutralLanguage=en
 
       - name: Run tests
-        run: >
-          dotnet test -c ${{ env.BUILD_CONFIG }}
-          --no-restore
-          --no-build
-          --verbosity normal
-          --collect:"XPlat Code Coverage"
-          --results-directory ./TestResults
-          --
-          DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+        run: |
+          dotnet test -c "$BUILD_CONFIG" \
+            --no-restore \
+            --no-build \
+            --verbosity normal \
+            --collect:"XPlat Code Coverage" \
+            --results-directory ./TestResults \
+            -- \
+            DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
 
       - name: SonarQube Scan
         uses: sonarsource/sonarcloud-github-action@v5 # Ex: v4.0.0, See the latest version at https://github.com/marketplace/actions/sonarcloud-scan
