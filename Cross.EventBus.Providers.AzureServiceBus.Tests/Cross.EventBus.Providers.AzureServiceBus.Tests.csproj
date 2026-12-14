@@ -15,36 +15,30 @@
   <PropertyGroup Condition="'$(TargetFramework)' == 'net7.0'">
     <MicrosoftNETTestSdkVersion>17.13.0</MicrosoftNETTestSdkVersion>
     <MicrosoftExtDiagnosticsHealthChecksVersion>7.0.20</MicrosoftExtDiagnosticsHealthChecksVersion>
-    <MicrosoftExtConfigurationVersion>8.0.0</MicrosoftExtConfigurationVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
     <MicrosoftNETTestSdkVersion>17.14.1</MicrosoftNETTestSdkVersion>
     <MicrosoftExtDiagnosticsHealthChecksVersion>8.0.34</MicrosoftExtDiagnosticsHealthChecksVersion>
-    <MicrosoftExtConfigurationVersion>8.0.0</MicrosoftExtConfigurationVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net9.0'">
     <MicrosoftNETTestSdkVersion>17.14.1</MicrosoftNETTestSdkVersion>
     <MicrosoftExtDiagnosticsHealthChecksVersion>9.0.23</MicrosoftExtDiagnosticsHealthChecksVersion>
-    <MicrosoftExtConfigurationVersion>9.0.23</MicrosoftExtConfigurationVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <MicrosoftNETTestSdkVersion>17.14.1</MicrosoftNETTestSdkVersion>
     <MicrosoftExtDiagnosticsHealthChecksVersion>10.0.16</MicrosoftExtDiagnosticsHealthChecksVersion>
-    <MicrosoftExtConfigurationVersion>10.0.16</MicrosoftExtConfigurationVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0'">
     <MicrosoftNETTestSdkVersion>17.14.1</MicrosoftNETTestSdkVersion>
     <MicrosoftExtDiagnosticsHealthChecksVersion>11.0.1</MicrosoftExtDiagnosticsHealthChecksVersion>
-    <MicrosoftExtConfigurationVersion>11.0.1</MicrosoftExtConfigurationVersion>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Cross.EventBus.Contract" Version="[1.0.0,2.0.0)" />
-    <PackageReference Include="Microsoft.Extensions.Configuration" Version="$(MicrosoftExtConfigurationVersion)" />
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="$(MicrosoftExtDiagnosticsHealthChecksVersion)" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="$(MicrosoftNETTestSdkVersion)" />
 
