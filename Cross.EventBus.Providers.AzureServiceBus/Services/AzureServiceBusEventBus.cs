@@ -338,13 +338,15 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
             return;
         }
 
-        _subsManager.Clear();
+        // Stop/drain processors while subscription map is still intact for in-flight callbacks.
         foreach (var processor in _processors)
         {
+            await processor.StopProcessingAsync().ConfigureAwait(false);
             await processor.CloseAsync().ConfigureAwait(false);
         }
-        _processors.Clear();
 
+        _processors.Clear();
+        _subsManager.Clear();
         _disposed = true;
     }
 
