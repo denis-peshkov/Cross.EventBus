@@ -128,6 +128,53 @@ public class EventBatchDispatcherTests
 
     [Test]
     [Category(TestCategory.UNIT)]
+    public async Task DisposeAsync_ShouldAwaitInFlightFlush_BeforeCompleting()
+    {
+        var flushStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFlush = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handled = new List<IReadOnlyList<BatchTestIntegrationEvent>>();
+
+        var services = new ServiceCollection();
+        services.AddSingleton<BlockingBatchHandler>(
+            _ => new BlockingBatchHandler(flushStarted, releaseFlush, handled));
+        await using var provider = services.BuildServiceProvider();
+
+        var dispatcher = new EventBatchDispatcher();
+        var options = new IntegrationEventBatchOptions
+        {
+            MessageLimit = 2,
+            TimeLimit = TimeSpan.FromMinutes(1),
+            ConcurrencyLimit = 1
+        };
+        var subscription = SubscriptionInfo.Batch(typeof(BlockingBatchHandler), options);
+        var scopeFactory = provider.GetRequiredService<IServiceScopeFactory>();
+
+        var first = dispatcher.EnqueueAsync(
+            new BatchTestIntegrationEvent { Value = 1 },
+            subscription,
+            typeof(BatchTestIntegrationEvent),
+            scopeFactory);
+        var second = dispatcher.EnqueueAsync(
+            new BatchTestIntegrationEvent { Value = 2 },
+            subscription,
+            typeof(BatchTestIntegrationEvent),
+            scopeFactory);
+
+        await flushStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        var disposeTask = dispatcher.DisposeAsync().AsTask();
+        await Task.Delay(100);
+        disposeTask.IsCompleted.Should().BeFalse("dispose must wait for the in-flight flush, not only leftover pending");
+
+        releaseFlush.TrySetResult();
+        await disposeTask.WaitAsync(TimeSpan.FromSeconds(2));
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(2));
+
+        handled.Should().ContainSingle().Which.Select(e => e.Value).Should().Equal(1, 2);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
     public void EnqueueAsync_ShouldThrow_WhenArgumentsInvalid()
     {
         var dispatcher = new EventBatchDispatcher();
@@ -263,5 +310,31 @@ public class EventBatchDispatcherTests
     {
         public Task Handle(IReadOnlyList<BatchTestIntegrationEvent> integrationEvents)
             => throw new InvalidOperationException("batch-handler-failed");
+    }
+
+    private sealed class BlockingBatchHandler : IIntegrationEventBatchHandler<BatchTestIntegrationEvent>
+    {
+        private readonly TaskCompletionSource _flushStarted;
+
+        private readonly TaskCompletionSource _releaseFlush;
+
+        private readonly List<IReadOnlyList<BatchTestIntegrationEvent>> _handled;
+
+        public BlockingBatchHandler(
+            TaskCompletionSource flushStarted,
+            TaskCompletionSource releaseFlush,
+            List<IReadOnlyList<BatchTestIntegrationEvent>> handled)
+        {
+            _flushStarted = flushStarted;
+            _releaseFlush = releaseFlush;
+            _handled = handled;
+        }
+
+        public async Task Handle(IReadOnlyList<BatchTestIntegrationEvent> integrationEvents)
+        {
+            _flushStarted.TrySetResult();
+            await _releaseFlush.Task.ConfigureAwait(false);
+            _handled.Add(integrationEvents.ToList());
+        }
     }
 }

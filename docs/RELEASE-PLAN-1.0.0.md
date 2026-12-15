@@ -8,10 +8,10 @@
 >
 > **Предыдущий план:** —
 >
-> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H10 M8 L1.
+> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H9 M8 L1.
 
 **CodeRabbit:**
-- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H10 M8 L1.
+- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H9 M8 L1.
 
 **PR:** [#1](https://github.com/denis-peshkov/Cross.EventBus/pull/1) (`merge dev into master`).
 
@@ -22,9 +22,6 @@
 ---
 
 ## Высокий (логика / licensing / auth model)
-
-### H2. EventBatchDispatcher shutdown / in-flight flushes
-⬜ Disposal must stop new enqueues and await all flushes (message-limit + timer), not only `_pending`; coordinate with `_concurrency`.
 
 ### H3. Batch bucket key / GroupBy lifecycle
 ⬜ Bucket key ignores distinct batch options for same handler+event; unbounded `GroupBy` keys can retain idle buckets; cancel registration can retain completed payloads — fix keying, reclaim idle buckets, dispose cancel regs.
@@ -109,6 +106,7 @@
 
 | # | Суть |
 |---|---|
+| ✅ #H2 EventBatchDispatcher shutdown | Dispose awaits in-flight flushes (message-limit + timer), not only leftover `_pending`; `_concurrency` disposed after drain; new enqueue rejected |
 | ✅ #H1 Batch ack before flush | Rabbit ack only after successful process (batch awaits flush); nack+requeue on failure; ASB complete only when `ProcessEventAsync` returns true; Polly failures rethrown |
 | ✅ #M2 Endpoint name formatters | `IEndpointNameFormatter`, Default / Kebab / Pascal, `SetEndpointNameFormatter`, separator/prefix/suffix |
 | ✅ #M1 Per-handler endpoint name | `AddHandler(..., endpointName)`; Rabbit/ASB override; README + tests |
@@ -141,7 +139,7 @@
 
 ## Приоритет фиксов
 
-1. **H2–H3** batch shutdown / bucket lifecycle (новый batch path).
+1. **H3** batch bucket / GroupBy lifecycle.
 2. **H6–H7** ASB / Rabbit consume-publish reliability.
 3. **H4–H5** headers + DI lifetime.
 4. **H8–H11**, затем **M3–M10**, **L1**.

@@ -87,6 +87,8 @@ public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposab
 
         private readonly List<PendingItem> _pending = new List<PendingItem>();
 
+        private readonly HashSet<Task> _inflightFlushes = new HashSet<Task>();
+
         private Timer? _timer;
 
         private bool _disposed;
@@ -115,7 +117,7 @@ public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposab
                 {
                     StopTimer_NoLock();
                     var toFlush = TakePending_NoLock();
-                    _ = FlushAsync(toFlush);
+                    StartFlush_NoLock(toFlush);
                 }
                 else
                 {
@@ -163,9 +165,8 @@ public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposab
 
                 StopTimer_NoLock();
                 toFlush = TakePending_NoLock();
+                StartFlush_NoLock(toFlush);
             }
-
-            _ = FlushAsync(toFlush);
         }
 
         private List<PendingItem> TakePending_NoLock()
@@ -173,6 +174,34 @@ public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposab
             var snapshot = new List<PendingItem>(_pending);
             _pending.Clear();
             return snapshot;
+        }
+
+        /// <summary>
+        /// Starts a flush and tracks it so dispose can await in-flight work (not only leftover _pending).
+        /// Caller must hold <see cref="_gate"/>.
+        /// </summary>
+        private void StartFlush_NoLock(List<PendingItem> items)
+        {
+            if (items.Count == 0)
+            {
+                return;
+            }
+
+            var flushTask = FlushAsync(items);
+            _inflightFlushes.Add(flushTask);
+            _ = flushTask.ContinueWith(
+                static (completed, state) =>
+                {
+                    var bucket = (BatchBucket)state!;
+                    lock (bucket._gate)
+                    {
+                        bucket._inflightFlushes.Remove(completed);
+                    }
+                },
+                this,
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
         }
 
         private async Task FlushAsync(List<PendingItem> items)
@@ -262,14 +291,29 @@ public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposab
                 _disposed = true;
                 StopTimer_NoLock();
                 remaining = TakePending_NoLock();
+                if (remaining.Count > 0)
+                {
+                    StartFlush_NoLock(remaining);
+                }
             }
 
-            if (remaining.Count > 0)
+            Task[] inflight;
+            lock (_gate)
             {
-                await FlushAsync(remaining).ConfigureAwait(false);
+                inflight = _inflightFlushes.ToArray();
             }
 
-            _concurrency.Dispose();
+            try
+            {
+                if (inflight.Length > 0)
+                {
+                    await Task.WhenAll(inflight).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                _concurrency.Dispose();
+            }
         }
 
         private void ThrowIfDisposed()
@@ -300,3 +344,4 @@ public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposab
         }
     }
 }
+
