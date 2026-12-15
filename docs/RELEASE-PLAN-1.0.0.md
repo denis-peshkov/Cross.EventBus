@@ -8,7 +8,7 @@
 >
 > **Предыдущий план:** —
 >
-> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H11 M8 L1.
+> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H10 M8 L1.
 
 **CodeRabbit:**
 - `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H11 M8 L1.
@@ -24,7 +24,7 @@
 ## Высокий (логика / licensing / auth model)
 
 ### H1. Batch ack before flush (Rabbit / ASB)
-⬜ Transport completes/acks the broker message when `EnqueueAsync` returns after buffering, before the batch is flushed/handled — at-least-once / loss risk on crash. Defer complete until the event’s batch flush succeeds (or document + compensate).
+✅ Transport completes/acks only after `ProcessEvent` succeeds; `EnqueueAsync` is awaited through flush+Handle; Polly final failure is rethrown; Rabbit `BasicNack(requeue)` / ASB `ProcessEventAsync → false` on failure.
 
 ### H2. EventBatchDispatcher shutdown / in-flight flushes
 ⬜ Disposal must stop new enqueues and await all flushes (message-limit + timer), not only `_pending`; coordinate with `_concurrency`.
@@ -112,6 +112,7 @@
 
 | # | Суть |
 |---|---|
+| ✅ #H1 Batch ack before flush | Rabbit ack only after successful process (batch awaits flush); nack+requeue on failure; ASB complete only when `ProcessEventAsync` returns true; Polly failures rethrown |
 | ✅ #M2 Endpoint name formatters | `IEndpointNameFormatter`, Default / Kebab / Pascal, `SetEndpointNameFormatter`, separator/prefix/suffix |
 | ✅ #M1 Per-handler endpoint name | `AddHandler(..., endpointName)`; Rabbit/ASB override; README + tests |
 | ✅ Facade `AddCrossEventBus` + `AddHandler` | composition API, hosted subscribe, publish через `IEventBus` / enrichers |
@@ -143,7 +144,7 @@
 
 ## Приоритет фиксов
 
-1. **H1–H3** batch ack / shutdown / bucket lifecycle (новый batch path).
+1. **H2–H3** batch shutdown / bucket lifecycle (новый batch path).
 2. **H6–H7** ASB / Rabbit consume-publish reliability.
 3. **H4–H5** headers + DI lifetime.
 4. **H8–H11**, затем **M3–M10**, **L1**.

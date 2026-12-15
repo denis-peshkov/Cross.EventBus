@@ -365,14 +365,23 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
             return true;
         }
 
-        var scope = _serviceScopeFactory.CreateAsyncScope();
-        await using (scope.ConfigureAwait(false))
+        try
         {
-            using var _ = new ScopeServiceProviderAccessorContext(scope.ServiceProvider);
-            await InvokeHandlersAsync(scope.ServiceProvider, eventName, message).ConfigureAwait(false);
-        }
+            var scope = _serviceScopeFactory.CreateAsyncScope();
+            await using (scope.ConfigureAwait(false))
+            {
+                using var _ = new ScopeServiceProviderAccessorContext(scope.ServiceProvider);
+                // InvokeHandlersAsync awaits batch EnqueueAsync until flush+Handle — complete only after success.
+                await InvokeHandlersAsync(scope.ServiceProvider, eventName, message).ConfigureAwait(false);
+            }
 
-        return true;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ERROR processing event {EventName}: {ExceptionMessage}", eventName, ex.Message);
+            return false;
+        }
     }
 
     private async Task InvokeHandlersAsync(IServiceProvider serviceProvider, string eventName, string message)
@@ -382,7 +391,8 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         foreach (var subscription in subscriptions)
         {
             context[HANDLER_TYPE_NAME] = subscription.HandlerType.Name;
-                    await _retryPolicy.ExecuteAndCaptureAsync(
+
+            var policyResult = await _retryPolicy.ExecuteAndCaptureAsync(
                     async (_) =>
                     {
                         if (subscription.IsDynamic)
@@ -430,6 +440,11 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
                     },
                     context)
                 .ConfigureAwait(false);
+
+            if (policyResult.Outcome == OutcomeType.Failure)
+            {
+                throw policyResult.FinalException!;
+            }
         }
     }
 }

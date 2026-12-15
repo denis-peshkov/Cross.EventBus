@@ -99,7 +99,7 @@ public class RabbitMqEventBusCoverageTests
 
     [Test]
     [Category(TestCategory.UNIT)]
-    public async Task ConsumerReceived_ShouldAck_WhenProcessThrows()
+    public async Task ConsumerReceived_ShouldNack_WhenProcessThrows()
     {
         _subsManager.AddSubscription<TestIntegrationEvent, TestIntegrationEventHandler>();
         var consumer = new AsyncEventingBasicConsumer(_channel.Object);
@@ -115,7 +115,8 @@ public class RabbitMqEventBusCoverageTests
 
         await InvokeConsumerReceived(consumer, args);
 
-        _channel.Verify(x => x.BasicAck(7, false), Times.Once);
+        _channel.Verify(x => x.BasicAck(7, false), Times.Never);
+        _channel.Verify(x => x.BasicNack(7, false, true), Times.Once);
     }
 
     [Test]

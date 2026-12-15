@@ -206,7 +206,7 @@ public class RabbitMqEventBusTests
 
     [Test]
     [Category(TestCategory.UNIT)]
-    public async Task ConsumerReceived_ShouldAck_EvenWhenFakeExceptionRequested()
+    public async Task ConsumerReceived_ShouldNack_WhenFakeExceptionRequested()
     {
         await _bus.SubscribeAsync<TestIntegrationEvent, TestIntegrationEventHandler>();
         var consumer = new AsyncEventingBasicConsumer(_channel.Object);
@@ -222,7 +222,8 @@ public class RabbitMqEventBusTests
 
         await InvokeConsumerReceived(consumer, args);
 
-        _channel.Verify(x => x.BasicAck(42, false), Times.Once);
+        _channel.Verify(x => x.BasicAck(42, false), Times.Never);
+        _channel.Verify(x => x.BasicNack(42, false, true), Times.Once);
     }
 
     [Test]

@@ -98,6 +98,36 @@ public class AzureServiceBusEventBusTests
 
     [Test]
     [Category(TestCategory.UNIT)]
+    public async Task ProcessEventAsync_ShouldReturnFalse_WhenHandlerThrows()
+    {
+        _subsManager.AddSubscription<TestIntegrationEvent, ThrowingHandler>();
+        var services = new ServiceCollection();
+        services.AddSingleton<ThrowingHandler>();
+        await using var provider = services.BuildServiceProvider();
+
+        var bus = new AzureServiceBusEventBus(
+            _connection.Object,
+            _logger.Object,
+            _subsManager,
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            "orders");
+        // Avoid default process retry backoff (2^n seconds) in this unit test.
+        typeof(AzureServiceBusEventBus)
+            .GetField("_retryPolicy", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(bus, Policy.Handle<Exception>().WaitAndRetryAsync(0, _ => TimeSpan.Zero));
+
+        var json = System.Text.Json.JsonSerializer.Serialize(new TestIntegrationEvent());
+        var method = typeof(AzureServiceBusEventBus).GetMethod(
+            "ProcessEventAsync",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        var result = await (Task<bool>)method!.Invoke(bus, new object[] { nameof(TestIntegrationEvent), json })!;
+
+        result.Should().BeFalse();
+        await bus.DisposeAsync();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
     public async Task DisposeAsync_ShouldBeIdempotent()
     {
         await _bus.DisposeAsync();
@@ -245,5 +275,11 @@ public class AzureServiceBusEventBusTests
             Batches.Add(integrationEvents.ToList());
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class ThrowingHandler : IIntegrationEventHandler<TestIntegrationEvent>
+    {
+        public Task Handle(TestIntegrationEvent ev)
+            => throw new InvalidOperationException("handler-failed");
     }
 }

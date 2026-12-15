@@ -263,6 +263,7 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
     {
         var eventName = eventArgs.RoutingKey;
         var message = Encoding.UTF8.GetString(eventArgs.Body.ToArray());
+        var basicConsumer = (AsyncEventingBasicConsumer)sender;
         try
         {
             if (message.ToLowerInvariant().Contains("throw-fake-exception"))
@@ -270,19 +271,19 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
                 throw new InvalidOperationException($"Fake exception requested: {message}");
             }
 
+            // ProcessEventAsync awaits batch EnqueueAsync until flush+Handle completes — ack only after that succeeds.
             await ProcessEventAsync(eventName, message).ConfigureAwait(false);
+            basicConsumer.Model.BasicAck(eventArgs.DeliveryTag, false);
         }
         catch (Exception ex)
         {
             _logger.IntegrationLog(eventName, _serviceName, LogLevel.Warning, ex, $"Error processing event {eventName} message: {ex.Message}");
+            // Requeue so the broker can redeliver; replace with DLX when dead-letter topology is ready.
+            // https://www.rabbitmq.com/dlx.html
+            basicConsumer.Model.BasicNack(eventArgs.DeliveryTag, false, requeue: true);
         }
 
-        // В случае исключения мы удаляем сообщение из очереди.
-        var basicConsumer = (AsyncEventingBasicConsumer)sender;
-        basicConsumer.Model.BasicAck(eventArgs.DeliveryTag, false);
         await Task.Yield();
-
-        // TODO необходимо переработать обработку сообщений в случае исключения, их необходимо обрабатывать с помощью обмена недоставленными письмами (DLX). см.: https://www.rabbitmq.com/dlx.html
     }
 
     private IModel CreateConsumerChannel(string eventName)
@@ -340,7 +341,8 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         foreach (var subscription in subscriptions)
         {
             context[HANDLER_TYPE_NAME] = subscription.HandlerType.Name;
-            await _retryPolicy.ExecuteAndCaptureAsync(
+            // Propagate final failure so Consumer_Received does not ack (batch flush waits inside EnqueueAsync).
+            var policyResult = await _retryPolicy.ExecuteAndCaptureAsync(
                     async (_) =>
                     {
                         if (subscription.IsDynamic)
@@ -406,6 +408,10 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
                     },
                     context)
                 .ConfigureAwait(false);
+            if (policyResult.Outcome == OutcomeType.Failure)
+            {
+                throw policyResult.FinalException!;
+            }
         }
     }
 
