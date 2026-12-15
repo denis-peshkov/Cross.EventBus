@@ -6,7 +6,7 @@ public class AddRabbitMqModuleCredentialsTests
 #pragma warning disable CS0618
     [Test]
     [Category(TestCategory.UNIT)]
-    public void AddRabbitMqModule_ShouldApplyUserPasswordAndRetryFromConfiguration()
+    public async Task AddRabbitMqModule_ShouldApplyUserPasswordAndRetryFromConfiguration()
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -24,7 +24,7 @@ public class AddRabbitMqModuleCredentialsTests
         var health = services.AddHealthChecks();
         services.AddRabbitMqModule(configuration, health, "cred");
 
-        using var provider = services.BuildServiceProvider();
+        await using var provider = services.BuildServiceProvider();
         var persistent = provider.GetRequiredService<IRabbitMqPersistentConnection>();
         persistent.Should().NotBeNull();
         var transport = provider.GetRequiredService<IEventBusTransport>();

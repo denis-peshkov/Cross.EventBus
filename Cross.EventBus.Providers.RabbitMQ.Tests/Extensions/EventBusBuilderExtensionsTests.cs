@@ -30,7 +30,7 @@ public class EventBusBuilderExtensionsTests
 
     [Test]
     [Category(TestCategory.UNIT)]
-    public void UseRabbitMq_WithCustomName_ShouldRegisterNamedHealthCheckDescriptor()
+    public async Task UseRabbitMq_WithCustomName_ShouldRegisterNamedHealthCheckDescriptor()
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -52,7 +52,7 @@ public class EventBusBuilderExtensionsTests
             d.ServiceType.FullName == "Microsoft.Extensions.Diagnostics.HealthChecks.HealthCheckService");
         descriptor.Should().NotBeNull();
 
-        using var provider = services.BuildServiceProvider();
+        await using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<HealthCheckServiceOptions>>();
         options.Value.Registrations.Select(r => r.Name).Should().Contain("ordering-rabbitmqbus-check");
     }
