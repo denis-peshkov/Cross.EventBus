@@ -112,28 +112,22 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
 
         var subscriptionName = ResolveEndpointName(eventName);
 
-        var containsKey = _subsManager.HasSubscriptionsForEvent<TIntegrationEvent>();
-        if (!containsKey)
+        // First in-process handler for this event: ensure topic/rule, register handler, then StartProcessing.
+        var isFirstHandlerForEvent = !_subsManager.HasSubscriptionsForEvent<TIntegrationEvent>();
+        if (isFirstHandlerForEvent)
         {
             await CreateTopicAndSubscriptionAsync(eventName, subscriptionName).ConfigureAwait(false);
-            await RegisterSubscriptionClientMessageHandlerAsync(eventName, subscriptionName).ConfigureAwait(false);
-            try
-            {
-                bool isSubExists = await _azureServiceBusPersistentConnection.AdministrationClient.SubscriptionExistsAsync(eventName, subscriptionName).ConfigureAwait(false);
-                if (isSubExists)
-                {
-                    await _azureServiceBusPersistentConnection.AdministrationClient.CreateRuleAsync(eventName, subscriptionName, new CreateRuleOptions { Filter = new CorrelationRuleFilter { Subject = eventName }, Name = $"{eventName}.{subscriptionName}" }).ConfigureAwait(false);
-                }
-            }
-            catch (ServiceBusException)
-            {
-                _logger.LogWarning("The messaging entity {EventName} already exists", eventName);
-            }
+            await EnsureSubjectRuleAsync(eventName, subscriptionName).ConfigureAwait(false);
         }
 
         _logger.LogInformation("Subscribing to event {EventName} with {EventHandler}", eventName, typeof(TIntegrationEventHandler).Name);
 
         _subsManager.AddSubscription<TIntegrationEvent, TIntegrationEventHandler>();
+
+        if (isFirstHandlerForEvent)
+        {
+            await RegisterSubscriptionClientMessageHandlerAsync(eventName, subscriptionName).ConfigureAwait(false);
+        }
     }
 
     public async Task SubscribeBatchAsync<TIntegrationEvent, TIntegrationEventHandler>(
@@ -150,31 +144,11 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
 
         var subscriptionName = ResolveEndpointName(eventName);
 
-        var containsKey = _subsManager.HasSubscriptionsForEvent<TIntegrationEvent>();
-        if (!containsKey)
+        var isFirstHandlerForEvent = !_subsManager.HasSubscriptionsForEvent<TIntegrationEvent>();
+        if (isFirstHandlerForEvent)
         {
             await CreateTopicAndSubscriptionAsync(eventName, subscriptionName).ConfigureAwait(false);
-            await RegisterSubscriptionClientMessageHandlerAsync(eventName, subscriptionName).ConfigureAwait(false);
-            try
-            {
-                bool isSubExists = await _azureServiceBusPersistentConnection.AdministrationClient.SubscriptionExistsAsync(eventName, subscriptionName).ConfigureAwait(false);
-                if (isSubExists)
-                {
-                    await _azureServiceBusPersistentConnection.AdministrationClient.CreateRuleAsync(
-                            eventName,
-                            subscriptionName,
-                            new CreateRuleOptions
-                            {
-                                Filter = new CorrelationRuleFilter { Subject = eventName },
-                                Name = $"{eventName}.{subscriptionName}"
-                            })
-                        .ConfigureAwait(false);
-                }
-            }
-            catch (ServiceBusException)
-            {
-                _logger.LogWarning("The messaging entity {EventName} already exists", eventName);
-            }
+            await EnsureSubjectRuleAsync(eventName, subscriptionName).ConfigureAwait(false);
         }
 
         _logger.LogInformation(
@@ -183,6 +157,11 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
             eventName);
 
         _subsManager.AddBatchSubscription<TIntegrationEvent, TIntegrationEventHandler>(options);
+
+        if (isFirstHandlerForEvent)
+        {
+            await RegisterSubscriptionClientMessageHandlerAsync(eventName, subscriptionName).ConfigureAwait(false);
+        }
     }
 
     private string ResolveEndpointName(string eventName)
@@ -193,6 +172,35 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         }
 
         return _endpointNameFormatter.Format(eventName, _subscriptionName);
+    }
+
+    private async Task EnsureSubjectRuleAsync(string eventName, string subscriptionName)
+    {
+        try
+        {
+            var isSubExists = await _azureServiceBusPersistentConnection.AdministrationClient
+                .SubscriptionExistsAsync(eventName, subscriptionName)
+                .ConfigureAwait(false);
+            if (!isSubExists)
+            {
+                return;
+            }
+
+            await _azureServiceBusPersistentConnection.AdministrationClient
+                .CreateRuleAsync(
+                    eventName,
+                    subscriptionName,
+                    new CreateRuleOptions
+                    {
+                        Filter = new CorrelationRuleFilter { Subject = eventName },
+                        Name = $"{eventName}.{subscriptionName}"
+                    })
+                .ConfigureAwait(false);
+        }
+        catch (ServiceBusException)
+        {
+            _logger.LogWarning("The messaging entity {EventName} already exists", eventName);
+        }
     }
 
     private async Task CreateTopicAndSubscriptionAsync(string eventName, string subscriptionName)
