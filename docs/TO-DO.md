@@ -1,7 +1,31 @@
-# TODO: EventBus DX (регистрация / топология)
+﻿# TODO: EventBus DX (регистрация / топология)
 
-Список задач на реализацию (в т.ч. будущие возможности по мотивам MassTransit).
 Текущая конвенция Cross.EventBus как дефолт: queue/subscription = `{EventName}.{SubscriptionClientName}`.
+
+**Id high-water:** C0 H0 M1 L0
+
+## Критично (безопасность)
+
+---
+
+## Высокий (логика / licensing / auth model)
+
+---
+
+## Средний (противоречия / баги контрактов)
+
+---
+
+## Низкий (техдолг / несогласованности)
+
+---
+
+## Принято (осознанный trade-off)
+
+- Первый публикуемый SemVer `1.0.0` с «пустого» `master` (нет stable `v*` tags → baseline `0.0.0` для BREAKING/changelog).
+- Multi-package линия: `Contract` / facade / RabbitMQ / Azure Service Bus / IntegrationEventLog; sibling publish через async CI + local feed bootstrap.
+- Shared Cursor rules/skills (вкл. frontend) в .NET-репо — multi-repo consistency.
+- Product DX backlog (sagas / jobs / batch / …) живёт в этом файле, не в open C/H/M/L version plan.
 
 ---
 

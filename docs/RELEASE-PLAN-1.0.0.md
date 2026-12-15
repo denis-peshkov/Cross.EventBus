@@ -1,6 +1,6 @@
 ﻿Ниже — **проблемы внутри библиотеки**, по уровню критичности. Аудит по дельте ветки относительно базовой ветки (обычно `master`).
 
-> **Версия:** `1.0.0` · **ветка:** `dev` · **база:** `origin/master` · **дата:** `2026-12-14`
+> **Версия:** `1.0.0` (closed) · **ветка:** `dev` · **база:** `origin/master` · **дата:** `2026-12-15`
 >
 > **Релиз (если есть):** https://github.com/denis-peshkov/Cross.EventBus/releases/tag/v1.0.0
 >
@@ -8,7 +8,7 @@
 >
 > **Предыдущий план:** —
 >
-> Дельта: `origin/master...HEAD` — **23** коммита · **226** файлов · **+17807 / −0**. Open: C0 H0 M1 L0.
+> Дельта: `origin/master...HEAD` — **24** коммита · **228** файлов · **+18093 / −0**. Open C/H/M/L пустые.
 
 **CodeRabbit:**
 - не запускался.
@@ -26,8 +26,6 @@
 ---
 
 ## Средний (противоречия / баги контрактов)
-
-- ⬜ **#M1** Per-handler endpoint name (`AddHandler` overload) — в working tree / Unreleased CHANGELOG; не в `origin/master...HEAD`. Довести до зелёных тестов и включить в `1.0.0` либо вынести из Unreleased.
 
 ---
 
@@ -48,6 +46,7 @@
 
 | # | Суть |
 |---|---|
+| ✅ #M1 Per-handler endpoint name | `AddHandler(..., endpointName)`; Rabbit/ASB override; README + tests |
 | ✅ Facade `AddCrossEventBus` + `AddHandler` | composition API, hosted subscribe, publish через `IEventBus` / enrichers |
 | ✅ Transports | RabbitMQ + Azure Service Bus providers; Contract `IEventBusTransport` |
 | ✅ Outbox | `IntegrationEventLog` + EF integration path |
@@ -64,12 +63,12 @@
 ## Что в библиотеке уже нормально
 
 - Приложение публикует/подписывается только через facade `Cross.EventBus` (`IEventBus`), не через provider types.
-- Default endpoint naming: `{EventName}.{SubscriptionClientName}` (см. README / TO-DO).
+- Default endpoint naming: `{EventName}.{SubscriptionClientName}` (см. README / TO-DO); optional per-handler override.
 - Consumer breaking — только `docs/BREAKING.md` (сейчас пустые versioned sections → initial release).
 
 ---
 
 ## Приоритет фиксов
 
-1. **#M1** — закрыть per-handler endpoint name (WT) или убрать из Unreleased до ship `1.0.0`.
-2. Остальной product backlog — [`TO-DO.md`](TO-DO.md) (sagas / jobs / batch / …).
+_(пусто — релиз `1.0.0` опубликован; открытый backlog → [`TO-DO.md`](TO-DO.md).)_
+
