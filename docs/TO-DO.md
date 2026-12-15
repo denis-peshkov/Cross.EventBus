@@ -2,7 +2,7 @@
 
 Текущая конвенция Cross.EventBus как дефолт: queue/subscription = `{EventName}.{SubscriptionClientName}`.
 
-**Id high-water:** C0 H0 M1 L0
+**Id high-water:** C0 H0 M2 L0
 
 ## Критично (безопасность)
 
