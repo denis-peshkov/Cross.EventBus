@@ -1,9 +1,11 @@
 ﻿namespace Cross.EventBus.Contract.Integrations;
 
+/// <summary>
+/// Base type for integration events published across services.
+/// </summary>
 /// <remarks>
-/// Примечания к событиям интеграции:
-/// Событие - это «что-то, что произошло в прошлом», поэтому его название должно быть в прошедшем времени.
-/// Событие интеграции - это событие, которое может вызывать побочные эффекты для других микросервисов, ограниченных контекстов или внешних систем.
+/// An event is something that happened in the past, so its type name should use past tense.
+/// An integration event may trigger side effects in other microservices, bounded contexts, or external systems.
 /// </remarks>
 public record IntegrationEvent
 {
