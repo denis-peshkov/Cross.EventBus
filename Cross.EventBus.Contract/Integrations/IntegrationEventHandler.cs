@@ -17,7 +17,7 @@ public abstract class IntegrationEventHandler<TIntegrationEvent> : IIntegrationE
 
         var sw = new Stopwatch();
         sw.Start();
-        await HandleAsync(integrationEvent);
+        await HandleAsync(integrationEvent).ConfigureAwait(false);
         sw.Stop();
 
         _logger.IntegrationLogTrace(integrationEvent, "Обработка интеграционного события {IntegrationEventType} завершилась успешно за {ElapsedMilliseconds} ms.", integrationEvent.GetType().Name, sw.ElapsedMilliseconds);

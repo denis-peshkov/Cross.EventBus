@@ -90,9 +90,14 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
 
         _logger.IntegrationLogDebug(ev, $"Creating channel to publish event {ev.GetType().Name}");
 
-        var body = JsonSerializer.SerializeToUtf8Bytes(ev, ev.GetType(), new JsonSerializerOptions { WriteIndented = true });
-        await policy.ExecuteAsync(
-            () =>
+        var body = JsonSerializer.SerializeToUtf8Bytes(
+            ev,
+            ev.GetType(),
+            new JsonSerializerOptions
+            {
+                WriteIndented = true
+            });
+        await policy.ExecuteAsync(() =>
             {
                 using var channel = _persistentConnection.CreateChannel();
                 _logger.IntegrationLogDebug(ev, $"Declaring exchange to publish event {ev.GetType().Name}");
@@ -103,7 +108,8 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
                 _logger.IntegrationLogInformation(ev, $"Publishing event {ev.GetType().Name}");
                 channel.BasicPublish(eventName, eventName, true, properties, body);
                 return Task.CompletedTask;
-            });
+            })
+            .ConfigureAwait(false);
     }
 
     public Task SubscribeDynamicAsync<TIntegrationEventHandler>(string eventName)
@@ -154,6 +160,7 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
             {
                 _persistentConnection.TryConnect();
             }
+
             _consumerChannels[eventName] = CreateConsumerChannel(eventName);
             _consumerChannels[eventName].QueueBind(ResolveEndpointName(eventName), eventName, eventName);
         }
@@ -185,6 +192,7 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         {
             eventQueueToChannel.Value.Dispose();
         }
+
         _consumerChannels.Clear();
         _subsManager.Clear();
     }
@@ -215,7 +223,7 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
                 throw new InvalidOperationException($"Fake exception requested: {message}");
             }
 
-            await ProcessEventAsync(eventName, message);
+            await ProcessEventAsync(eventName, message).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -251,15 +259,9 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         // BasicAcks is about publisher confirms, not about ack from receiver.
         // So you publish a message to broker and broker (so, RabbitMQ itself) will ack or nack (negative acknowledge) you
         // when it handles this message (for example - when it will write it to disk for persistent messages, or when in puts it in queue).
-        channel.BasicAcks += (sender, ea) =>
-        {
-
-        };
+        channel.BasicAcks += (sender, ea) => { };
         // Handling Unroutable Messages https://www.rabbitmq.com/client-libraries/dotnet-api-guide#basic-return
-        channel.BasicReturn += (sender, ea) =>
-        {
-            _logger.IntegrationLog(eventName, _serviceName, LogLevel.Warning, $"Got error with Unroutable Messages while publishing event {eventName}");
-        };
+        channel.BasicReturn += (sender, ea) => { _logger.IntegrationLog(eventName, _serviceName, LogLevel.Warning, $"Got error with Unroutable Messages while publishing event {eventName}"); };
 
         return channel;
     }
@@ -267,41 +269,62 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
     private async Task ProcessEventAsync(string eventName, string message)
     {
         _logger.IntegrationLog(eventName, _serviceName, LogLevel.Debug, $"Processing event {eventName}");
-        if (_subsManager.HasSubscriptionsForEvent(eventName))
+        if (!_subsManager.HasSubscriptionsForEvent(eventName))
         {
-            await using var scope = _serviceScopeFactory.CreateAsyncScope();
-            using var _ = new ScopeServiceProviderAccessorContext(scope.ServiceProvider);
+            _logger.IntegrationLog(eventName, _serviceName, LogLevel.Warning, $"No subscription for event {eventName}");
+            return;
+        }
 
-            var subscriptions = _subsManager.GetHandlersForEvent(eventName);
-            var context = new Context{ [EVENT_NAME_KEY] = eventName };
-            foreach (var subscription in subscriptions)
-            {
-                context[HANDLER_TYPE_NAME] = subscription.HandlerType.Name;
-                await _retryPolicy.ExecuteAndCaptureAsync(async (ctx) =>
-                {
-                    if (subscription.IsDynamic)
+        var scope = _serviceScopeFactory.CreateAsyncScope();
+        await using (scope.ConfigureAwait(false))
+        {
+            using var _ = new ScopeServiceProviderAccessorContext(scope.ServiceProvider);
+            await InvokeHandlersAsync(scope.ServiceProvider, eventName, message).ConfigureAwait(false);
+        }
+    }
+
+    private async Task InvokeHandlersAsync(IServiceProvider serviceProvider, string eventName, string message)
+    {
+        var subscriptions = _subsManager.GetHandlersForEvent(eventName);
+        var context = new Context
+        {
+            [EVENT_NAME_KEY] = eventName
+        };
+        foreach (var subscription in subscriptions)
+        {
+            context[HANDLER_TYPE_NAME] = subscription.HandlerType.Name;
+            await _retryPolicy.ExecuteAndCaptureAsync(
+                    async (_) =>
                     {
-                        if (scope.ServiceProvider.GetService(subscription.HandlerType) is not IDynamicIntegrationEventHandler handler)
+                        if (subscription.IsDynamic)
                         {
+                            if (serviceProvider.GetService(subscription.HandlerType) is not IDynamicIntegrationEventHandler handler)
+                            {
+                                return;
+                            }
+
+                            using dynamic eventData = JsonDocument.Parse(message);
+                            await Task.Yield();
+                            await handler.Handle(eventData).ConfigureAwait(false);
                             return;
                         }
 
-                        using dynamic eventData = JsonDocument.Parse(message);
-                        await Task.Yield();
-                        await handler.Handle(eventData);
-                    }
-                    else
-                    {
                         var eventType = _subsManager.GetEventTypeByName(eventName);
-                        var integrationEvent = JsonSerializer.Deserialize(message, eventType, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                        var integrationEvent = JsonSerializer.Deserialize(
+                            message,
+                            eventType,
+                            new JsonSerializerOptions
+                            {
+                                PropertyNameCaseInsensitive = true
+                            });
 
                         if (integrationEvent is IntegrationEvent ev)
                         {
-                            ProcessEventHandlerBehaviours(scope.ServiceProvider, ev);
+                            ProcessEventHandlerBehaviours(serviceProvider, ev);
                         }
 
-                        var handler = scope.ServiceProvider.GetService(subscription.HandlerType);
-                        if (handler == null)
+                        var handlerInstance = serviceProvider.GetService(subscription.HandlerType);
+                        if (handlerInstance == null)
                         {
                             return;
                         }
@@ -309,18 +332,20 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
                         var concreteType = typeof(IIntegrationEventHandler<>).MakeGenericType(eventType);
                         await Task.Yield();
 
-                        var task = (Task)concreteType.GetMethod("Handle")?.Invoke(handler, new[] { integrationEvent });
+                        var task = (Task)concreteType.GetMethod("Handle")
+                            ?.Invoke(
+                                handlerInstance,
+                                new[]
+                                {
+                                    integrationEvent
+                                });
                         if (task != null)
                         {
-                            await task;
+                            await task.ConfigureAwait(false);
                         }
-                    }
-                }, context);
-            }
-        }
-        else
-        {
-            _logger.IntegrationLog(eventName, _serviceName, LogLevel.Warning, $"No subscription for event {eventName}");
+                    },
+                    context)
+                .ConfigureAwait(false);
         }
     }
 

@@ -23,23 +23,23 @@ public class EventBusWithIntegrationEventLogService<TDatabaseContext> : EventBus
 
     public async Task PublishEventThroughEventBusAndSave(IntegrationEvent integrationEvent, string appName)
     {
-        await SaveEventAndContextChangesAsync(integrationEvent);
-        await PublishEventThroughEventBusAsync(integrationEvent, appName);
+        await SaveEventAndContextChangesAsync(integrationEvent).ConfigureAwait(false);
+        await PublishEventThroughEventBusAsync(integrationEvent, appName).ConfigureAwait(false);
     }
 
     public async Task PublishEventsThroughEventBus(Guid transactionId, string appName)
     {
-        var pendingIntegrationEventsLogEntriesEntities = await _eventLogService.RetrieveEventLogsPendingToPublish(transactionId);
+        var pendingIntegrationEventsLogEntriesEntities = await _eventLogService.RetrieveEventLogsPendingToPublish(transactionId).ConfigureAwait(false);
         foreach (var integrationEventLogEntryEntity in pendingIntegrationEventsLogEntriesEntities)
         {
-            await PublishEventThroughEventBusAsync(integrationEventLogEntryEntity.IntegrationEvent, appName);
+            await PublishEventThroughEventBusAsync(integrationEventLogEntryEntity.IntegrationEvent, appName).ConfigureAwait(false);
         }
     }
 
     public async Task SaveEvent(IntegrationEvent integrationEvent)
     {
         _logger.LogInformation("----- Постановка в очередь интеграционного события {IntegrationEventId} в хранилище (репозиторий) ({@IntegrationEvent})", integrationEvent.Id, integrationEvent);
-        await _eventLogService.SaveEvent(integrationEvent, _context.Database.CurrentTransaction);
+        await _eventLogService.SaveEvent(integrationEvent, _context.Database.CurrentTransaction).ConfigureAwait(false);
     }
 
     private async Task PublishEventThroughEventBusAsync(IntegrationEvent integrationEvent, string appName)
@@ -48,14 +48,14 @@ public class EventBusWithIntegrationEventLogService<TDatabaseContext> : EventBus
 
         try
         {
-            await _eventLogService.MarkEventAsInProgress(integrationEvent.Id);
-            await PublishAsync(integrationEvent);
-            await _eventLogService.MarkEventAsPublished(integrationEvent.Id);
+            await _eventLogService.MarkEventAsInProgress(integrationEvent.Id).ConfigureAwait(false);
+            await PublishAsync(integrationEvent).ConfigureAwait(false);
+            await _eventLogService.MarkEventAsPublished(integrationEvent.Id).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "ОШИБКА публикации интеграционного события: {IntegrationEventId} из {AppName}", integrationEvent.Id, appName);
-            await _eventLogService.MarkEventAsFailed(integrationEvent.Id);
+            await _eventLogService.MarkEventAsFailed(integrationEvent.Id).ConfigureAwait(false);
         }
     }
 
@@ -66,13 +66,13 @@ public class EventBusWithIntegrationEventLogService<TDatabaseContext> : EventBus
         // Использование стратегии устойчивости EF Core при использовании нескольких DbContexts в явном методе BeginTransaction().
         // См.: https://docs.microsoft.com/en-us/ef/core/miscellaneous/connection-resiliency.
         await ResilientTransaction.New(_context)
-            .ExecuteAsync(
-                async () =>
-                {
-                    // Достижение атомарности между операцией исходной базы данных и IntegrationEventLog благодаря локальной транзакции.
-                    await _context.SaveChangesAsync();
-                    await _eventLogService.SaveEvent(integrationEvent, _context.Database.CurrentTransaction);
-                });
+            .ExecuteAsync(async () =>
+            {
+                // Достижение атомарности между операцией исходной базы данных и IntegrationEventLog благодаря локальной транзакции.
+                await _context.SaveChangesAsync().ConfigureAwait(false);
+                await _eventLogService.SaveEvent(integrationEvent, _context.Database.CurrentTransaction).ConfigureAwait(false);
+            })
+            .ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()

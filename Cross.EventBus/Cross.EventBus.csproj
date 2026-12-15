@@ -3,20 +3,12 @@
   <PropertyGroup>
     <TargetFrameworks>net7.0;net8.0;net9.0;net10.0;net11.0</TargetFrameworks>
     <LangVersion>11</LangVersion>
-    <Version>1.0.0</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
     <EnablePreviewFeatures>false</EnablePreviewFeatures>
     <Configurations>Debug;Release</Configurations>
     <Platforms>AnyCPU</Platforms>
-    <NoWarn>1701;1702;1591;CS8618;CA2007;</NoWarn>
-    <PackageId>Cross.EventBus</PackageId>
-  </PropertyGroup>
-
-  <PropertyGroup>
-    <Description>EventBus — open source библиотека на C# для .NET, упрощающая работу с шиной данных при построении распределённых приложений и реализации SOA. Message broker: RabbitMQ, Azure Service Bus или In-Memory (область видимости — процесс).</Description>
-    <PackageReadmeFile>README.md</PackageReadmeFile>
-    <PackageTags>EventBus;SOA;RabbitMQ;AzureServiceBus;Messaging;NetCore</PackageTags>
+    <NoWarn>1701;1702;1591;CS8618;NU1701;</NoWarn>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(TargetFramework)' == 'net7.0'">
@@ -48,10 +40,6 @@
     <MicrosoftExtHostingAbstractionsVersion>11.0.1</MicrosoftExtHostingAbstractionsVersion>
     <MicrosoftExtConfigurationAbstractionsVersion>11.0.1</MicrosoftExtConfigurationAbstractionsVersion>
   </PropertyGroup>
-
-  <ItemGroup>
-    <None Include="..\README.md" Pack="true" PackagePath="\" />
-  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Cross.EventBus.Contract" Version="[0.0.0,1.0.0)" />

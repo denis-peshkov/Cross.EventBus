@@ -82,9 +82,9 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
                     _senders[eventName] = sender;
                 }
 
-                await sender.SendMessageAsync(message);
+                await sender.SendMessageAsync(message).ConfigureAwait(false);
             },
-            context);
+            context).ConfigureAwait(false);
     }
 
     public Task SubscribeDynamicAsync<TIntegrationEventHandler>(string eventName)
@@ -111,14 +111,14 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         var containsKey = _subsManager.HasSubscriptionsForEvent<TIntegrationEvent>();
         if (!containsKey)
         {
-            await CreateTopicAndSubscriptionAsync(eventName, subscriptionName);
-            await RegisterSubscriptionClientMessageHandlerAsync(eventName, subscriptionName);
+            await CreateTopicAndSubscriptionAsync(eventName, subscriptionName).ConfigureAwait(false);
+            await RegisterSubscriptionClientMessageHandlerAsync(eventName, subscriptionName).ConfigureAwait(false);
             try
             {
-                bool isSubExists = await _azureServiceBusPersistentConnection.AdministrationClient.SubscriptionExistsAsync(eventName, subscriptionName);
+                bool isSubExists = await _azureServiceBusPersistentConnection.AdministrationClient.SubscriptionExistsAsync(eventName, subscriptionName).ConfigureAwait(false);
                 if (isSubExists)
                 {
-                    await _azureServiceBusPersistentConnection.AdministrationClient.CreateRuleAsync(eventName, subscriptionName, new CreateRuleOptions { Filter = new CorrelationRuleFilter { Subject = eventName }, Name = $"{eventName}.{subscriptionName}" });
+                    await _azureServiceBusPersistentConnection.AdministrationClient.CreateRuleAsync(eventName, subscriptionName, new CreateRuleOptions { Filter = new CorrelationRuleFilter { Subject = eventName }, Name = $"{eventName}.{subscriptionName}" }).ConfigureAwait(false);
                 }
             }
             catch (ServiceBusException)
@@ -144,12 +144,12 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
 
     private async Task CreateTopicAndSubscriptionAsync(string eventName, string subscriptionName)
     {
-        bool isTopicExists = await _azureServiceBusPersistentConnection.AdministrationClient.TopicExistsAsync(eventName);
+        bool isTopicExists = await _azureServiceBusPersistentConnection.AdministrationClient.TopicExistsAsync(eventName).ConfigureAwait(false);
         if (!isTopicExists)
         {
             try
             {
-                await _azureServiceBusPersistentConnection.AdministrationClient.CreateTopicAsync(eventName);
+                await _azureServiceBusPersistentConnection.AdministrationClient.CreateTopicAsync(eventName).ConfigureAwait(false);
             }
             catch (ServiceBusException ex)
             {
@@ -157,14 +157,14 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
             }
         }
 
-        bool isSubExists = await _azureServiceBusPersistentConnection.AdministrationClient.SubscriptionExistsAsync(eventName, subscriptionName);
+        bool isSubExists = await _azureServiceBusPersistentConnection.AdministrationClient.SubscriptionExistsAsync(eventName, subscriptionName).ConfigureAwait(false);
         if (!isSubExists)
         {
             var subOptions = new CreateSubscriptionOptions(eventName, subscriptionName);
             var ruleOptions = new CreateRuleOptions($"{eventName}_{subscriptionName}", new FalseRuleFilter());
             try
             {
-                await _azureServiceBusPersistentConnection.AdministrationClient.CreateSubscriptionAsync(subOptions, ruleOptions);
+                await _azureServiceBusPersistentConnection.AdministrationClient.CreateSubscriptionAsync(subOptions, ruleOptions).ConfigureAwait(false);
             }
             catch (ServiceBusException ex)
             {
@@ -184,7 +184,8 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         {
             await _azureServiceBusPersistentConnection
                 .AdministrationClient
-                .DeleteRuleAsync(eventName, subscriptionName, $"{eventName}.{subscriptionName}");
+                .DeleteRuleAsync(eventName, subscriptionName, $"{eventName}.{subscriptionName}")
+                .ConfigureAwait(false);
         }
         catch (ServiceBusException ex) when (ex.Reason == ServiceBusFailureReason.MessagingEntityNotFound)
         {
@@ -221,9 +222,9 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
                 var messageData = args.Message.Body.ToString();
 
                 // Завершить сообщение, чтобы оно больше не было получено.
-                if (await ProcessEventAsync(eventName, messageData))
+                if (await ProcessEventAsync(eventName, messageData).ConfigureAwait(false))
                 {
-                    await args.CompleteMessageAsync(args.Message);
+                    await args.CompleteMessageAsync(args.Message).ConfigureAwait(false);
                 }
             };
 
@@ -231,7 +232,7 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
 
         _processors.Add(processor);
 
-        await processor.StartProcessingAsync();
+        await processor.StartProcessingAsync().ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()
@@ -294,32 +295,45 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
 
     private async Task<bool> ProcessEventAsync(string eventName, string message)
     {
-        if (_subsManager.HasSubscriptionsForEvent(eventName))
+        if (!_subsManager.HasSubscriptionsForEvent(eventName))
         {
-            await using var scope = _serviceScopeFactory.CreateAsyncScope();
-            using var _ = new ScopeServiceProviderAccessorContext(scope.ServiceProvider);
+            return true;
+        }
 
-            var subscriptions = _subsManager.GetHandlersForEvent(eventName);
-            var context = new Context { [EVENT_NAME_KEY] = eventName };
-            foreach (var subscription in subscriptions)
-            {
-                context[HANDLER_TYPE_NAME] = subscription.HandlerType.Name;
-                await _retryPolicy.ExecuteAndCaptureAsync(async (ctx) =>
-                {
-                    if (subscription.IsDynamic)
+        var scope = _serviceScopeFactory.CreateAsyncScope();
+        await using (scope.ConfigureAwait(false))
+        {
+            using var _ = new ScopeServiceProviderAccessorContext(scope.ServiceProvider);
+            await InvokeHandlersAsync(scope.ServiceProvider, eventName, message).ConfigureAwait(false);
+        }
+
+        return true;
+    }
+
+    private async Task InvokeHandlersAsync(IServiceProvider serviceProvider, string eventName, string message)
+    {
+        var subscriptions = _subsManager.GetHandlersForEvent(eventName);
+        var context = new Context { [EVENT_NAME_KEY] = eventName };
+        foreach (var subscription in subscriptions)
+        {
+            context[HANDLER_TYPE_NAME] = subscription.HandlerType.Name;
+            await _retryPolicy.ExecuteAndCaptureAsync(
+                    async (_) =>
                     {
-                        if (scope.ServiceProvider.GetService(subscription.HandlerType) is not IDynamicIntegrationEventHandler handler)
+                        if (subscription.IsDynamic)
                         {
+                            if (serviceProvider.GetService(subscription.HandlerType) is not IDynamicIntegrationEventHandler handler)
+                            {
+                                return;
+                            }
+
+                            using dynamic eventData = JsonDocument.Parse(message);
+                            await handler.Handle(eventData).ConfigureAwait(false);
                             return;
                         }
 
-                        using dynamic eventData = JsonDocument.Parse(message);
-                        await handler.Handle(eventData);
-                    }
-                    else
-                    {
-                        var handler = scope.ServiceProvider.GetService(subscription.HandlerType);
-                        if (handler == null)
+                        var handlerInstance = serviceProvider.GetService(subscription.HandlerType);
+                        if (handlerInstance == null)
                         {
                             return;
                         }
@@ -327,16 +341,14 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
                         var eventType = _subsManager.GetEventTypeByName(eventName);
                         var integrationEvent = JsonSerializer.Deserialize(message, eventType);
                         var concreteType = typeof(IIntegrationEventHandler<>).MakeGenericType(eventType);
-                        var task = (Task)concreteType.GetMethod("Handle")?.Invoke(handler, new[] { integrationEvent });
+                        var task = (Task)concreteType.GetMethod("Handle")?.Invoke(handlerInstance, new[] { integrationEvent });
                         if (task != null)
                         {
-                            await task;
+                            await task.ConfigureAwait(false);
                         }
-                    }
-                }, context);
-            }
+                    },
+                    context)
+                .ConfigureAwait(false);
         }
-
-        return true;
     }
 }

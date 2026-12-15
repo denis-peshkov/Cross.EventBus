@@ -12,17 +12,30 @@ public class IntegrationEventLogService : IIntegrationEventLogService, IAsyncDis
         {
             throw new ArgumentNullException(nameof(dbConnection));
         }
-        _integrationEventLogContext = new IntegrationEventLogContext(new DbContextOptionsBuilder<IntegrationEventLogContext>().UseSqlServer(dbConnection).Options);
+
+        _integrationEventLogContext = new IntegrationEventLogContext(
+            new DbContextOptionsBuilder<IntegrationEventLogContext>()
+                .UseSqlServer(dbConnection)
+                .Options);
     }
 
     public async Task<IEnumerable<IntegrationEventLogEntryEntity>> RetrieveEventLogsPendingToPublish(Guid transactionId)
     {
         var tid = transactionId.ToString();
-        var result = await _integrationEventLogContext.IntegrationEventLog.Where(e => e.TransactionId == tid && e.State == EventStateEnum.NotPublished).ToListAsync();
+        var result = await _integrationEventLogContext
+            .IntegrationEventLog
+            .Where(e => e.TransactionId == tid && e.State == EventStateEnum.NotPublished)
+            .ToListAsync()
+            .ConfigureAwait(false);
         if (result.Any())
         {
-            var eventTypes = AppDomain.CurrentDomain.GetAssemblies().SelectMany(x => x.GetTypes().Where(y => y.Name.EndsWith(nameof(IntegrationEvent)))).ToList();
-            return result.OrderBy(o => o.CreatedAt).Select(e => e.DeserializeJsonContent(eventTypes.Find(t => t.Name == e.EventTypeShortName)));
+            var eventTypes = AppDomain.CurrentDomain
+                .GetAssemblies()
+                .SelectMany(x => x.GetTypes().Where(y => y.Name.EndsWith(nameof(IntegrationEvent))))
+                .ToList();
+            return result
+                .OrderBy(o => o.CreatedAt)
+                .Select(e => e.DeserializeJsonContent(eventTypes.Find(t => t.Name == e.EventTypeShortName)));
         }
 
         return Enumerable.Empty<IntegrationEventLogEntryEntity>();
@@ -41,11 +54,14 @@ public class IntegrationEventLogService : IIntegrationEventLogService, IAsyncDis
         return _integrationEventLogContext.SaveChangesAsync();
     }
 
-    public Task MarkEventAsPublished(Guid eventId) => UpdateEventStatus(eventId, EventStateEnum.Published);
+    public Task MarkEventAsPublished(Guid eventId)
+        => UpdateEventStatus(eventId, EventStateEnum.Published);
 
-    public Task MarkEventAsInProgress(Guid eventId) => UpdateEventStatus(eventId, EventStateEnum.InProgress);
+    public Task MarkEventAsInProgress(Guid eventId)
+        => UpdateEventStatus(eventId, EventStateEnum.InProgress);
 
-    public Task MarkEventAsFailed(Guid eventId) => UpdateEventStatus(eventId, EventStateEnum.PublishingFailed);
+    public Task MarkEventAsFailed(Guid eventId)
+        => UpdateEventStatus(eventId, EventStateEnum.PublishingFailed);
 
     private Task UpdateEventStatus(Guid eventId, EventStateEnum status)
     {

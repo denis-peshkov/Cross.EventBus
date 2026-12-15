@@ -1,6 +1,4 @@
-﻿# TODO: EventBus DX (регистрация / топология)
-
-Текущая конвенция Cross.EventBus как дефолт: queue/subscription = `{EventName}.{SubscriptionClientName}`.
+﻿# Cross.EventBus — open backlog (`TO-DO`)
 
 **Id high-water:** C0 H0 M2 L0
 

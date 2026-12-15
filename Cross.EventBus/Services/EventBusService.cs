@@ -30,7 +30,7 @@ public class EventBusService : IEventBus
         {
             EnrichEvent(integrationEvent);
 
-            await _transport.PublishAsync(integrationEvent);
+            await _transport.PublishAsync(integrationEvent).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
