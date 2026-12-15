@@ -96,4 +96,3 @@ internal sealed class EventBusBuilder : IEventBusBuilder
         return this;
     }
 }
-

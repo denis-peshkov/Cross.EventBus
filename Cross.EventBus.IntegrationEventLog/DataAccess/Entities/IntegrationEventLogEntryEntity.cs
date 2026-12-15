@@ -11,7 +11,13 @@ public class IntegrationEventLogEntryEntity
         Id = ev.Id;
         CreatedAt = ev.CreatedAt;
         EventTypeName = ev.GetType().FullName;
-        Content = JsonSerializer.Serialize(ev, ev.GetType(), new JsonSerializerOptions { WriteIndented = true });
+        Content = JsonSerializer.Serialize(
+            ev,
+            ev.GetType(),
+            new JsonSerializerOptions
+            {
+                WriteIndented = true
+            });
         TransactionId = transactionId.ToString();
         State = EventStateEnum.NotPublished;
         TimesSent = 0;
@@ -37,7 +43,13 @@ public class IntegrationEventLogEntryEntity
 
     public IntegrationEventLogEntryEntity DeserializeJsonContent(Type type)
     {
-        IntegrationEvent = JsonSerializer.Deserialize(Content, type, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) as IntegrationEvent;
+        IntegrationEvent = JsonSerializer.Deserialize(
+            Content,
+            type,
+            new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            }) as IntegrationEvent;
         return this;
     }
 }

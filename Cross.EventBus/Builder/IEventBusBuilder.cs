@@ -48,4 +48,3 @@ public interface IEventBusBuilder
     /// </summary>
     IEventBusBuilder SetEndpointNameFormatter(IEndpointNameFormatter formatter);
 }
-

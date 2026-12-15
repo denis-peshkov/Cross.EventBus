@@ -29,31 +29,30 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IScopeServiceProviderAccessor, ScopeServiceProviderAccessor>();
         services.TryAddSingleton<IEndpointNameFormatter, DefaultEndpointNameFormatter>();
 
-        services.TryAddSingleton<IEventBusTransport>(
-            sp =>
-            {
-                var rabbitMqPersistentConnection = sp.GetRequiredService<IRabbitMqPersistentConnection>();
-                var iServiceScopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
-                var logger = sp.GetRequiredService<ILogger<RabbitMqEventBus>>();
-                var eventBusSubscriptionsManager = sp.GetRequiredService<IEventBusSubscriptionsManager>();
-                var eventBusRetryCountValue = configuration[EventBusConst.EVENT_BUS_RETRY_COUNT];
-                var retryCount = !string.IsNullOrEmpty(eventBusRetryCountValue)
-                    ? int.Parse(eventBusRetryCountValue)
-                    : 5;
-                var subscriptionName = configuration[EventBusConst.SUBSCRIPTION_CLIENT_NAME];
-                var endpointNameFormatter = sp.GetRequiredService<IEndpointNameFormatter>();
-                var batchDispatcher = sp.GetService<IEventBatchDispatcher>() ?? new EventBatchDispatcher();
+        services.TryAddSingleton<IEventBusTransport>(sp =>
+        {
+            var rabbitMqPersistentConnection = sp.GetRequiredService<IRabbitMqPersistentConnection>();
+            var iServiceScopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
+            var logger = sp.GetRequiredService<ILogger<RabbitMqEventBus>>();
+            var eventBusSubscriptionsManager = sp.GetRequiredService<IEventBusSubscriptionsManager>();
+            var eventBusRetryCountValue = configuration[EventBusConst.EVENT_BUS_RETRY_COUNT];
+            var retryCount = !string.IsNullOrEmpty(eventBusRetryCountValue)
+                ? int.Parse(eventBusRetryCountValue)
+                : 5;
+            var subscriptionName = configuration[EventBusConst.SUBSCRIPTION_CLIENT_NAME];
+            var endpointNameFormatter = sp.GetRequiredService<IEndpointNameFormatter>();
+            var batchDispatcher = sp.GetService<IEventBatchDispatcher>() ?? new EventBatchDispatcher();
 
-                return new RabbitMqEventBus(
-                    rabbitMqPersistentConnection,
-                    logger,
-                    iServiceScopeFactory,
-                    eventBusSubscriptionsManager,
-                    subscriptionName,
-                    retryCount,
-                    endpointNameFormatter,
-                    batchDispatcher);
-            });
+            return new RabbitMqEventBus(
+                rabbitMqPersistentConnection,
+                logger,
+                iServiceScopeFactory,
+                eventBusSubscriptionsManager,
+                subscriptionName,
+                retryCount,
+                endpointNameFormatter,
+                batchDispatcher);
+        });
 
         services.TryAddSingleton<IEventBatchDispatcher, EventBatchDispatcher>();
         services.TryAddSingleton<IEventBusSubscriptionsManager, InMemoryEventBusSubscriptionsManager>();
@@ -97,6 +96,12 @@ public static class ServiceCollectionExtensions
 
     private static void AddCustomHealthCheck(this IHealthChecksBuilder hcBuilder, IConfiguration configuration, string name)
     {
-        hcBuilder.AddRabbitMQ(rabbitConnectionString: $"amqp://{configuration[EventBusConst.EVENT_BUS_CONNECTION]}", name: name + "-rabbitmqbus-check", tags: new[] { "rabbitmqbus" });
+        hcBuilder.AddRabbitMQ(
+            rabbitConnectionString: $"amqp://{configuration[EventBusConst.EVENT_BUS_CONNECTION]}",
+            name: name + "-rabbitmqbus-check",
+            tags: new[]
+            {
+                "rabbitmqbus"
+            });
     }
 }

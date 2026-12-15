@@ -70,8 +70,7 @@ public class DefaultRabbitMqPersistentConnection : IRabbitMqPersistentConnection
                             ex,
                             "RabbitMQ Client could not connect after {TimeOut}s ({ExceptionMessage})",
                             $"{time.TotalSeconds:n1}",
-                            ex.Message
-                        );
+                            ex.Message);
                     });
 
             try
@@ -94,8 +93,7 @@ public class DefaultRabbitMqPersistentConnection : IRabbitMqPersistentConnection
 
                     _logger.LogInformation(
                         "RabbitMQ Client acquired a persistent connection to '{HostName}' and is subscribed to failure events",
-                        _connection.Endpoint?.HostName
-                    );
+                        _connection.Endpoint?.HostName);
 
                     return true;
                 }

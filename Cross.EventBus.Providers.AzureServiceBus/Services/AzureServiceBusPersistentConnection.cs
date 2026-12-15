@@ -25,6 +25,7 @@ public class AzureServiceBusPersistentConnection : IAzureServiceBusPersistentCon
             {
                 _topicClient = new ServiceBusClient(_serviceBusConnectionString);
             }
+
             return _topicClient;
         }
     }
