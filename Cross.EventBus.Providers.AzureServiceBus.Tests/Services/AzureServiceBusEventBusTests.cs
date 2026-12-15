@@ -141,9 +141,28 @@ public class AzureServiceBusEventBusTests
         _subsManager.AddBatchSubscription<TestIntegrationEvent, RecordingBatchHandler>(
             new IntegrationEventBatchOptions { MessageLimit = 1, TimeLimit = TimeSpan.FromSeconds(1) });
 
+        // Keep a typed handler so DeleteRuleAsync is skipped (AdministrationClient is unset in this fixture).
+        _subsManager.AddSubscription<TestIntegrationEvent, TestHandler>();
+
         await _bus.UnsubscribeBatchAsync<TestIntegrationEvent, RecordingBatchHandler>();
 
-        _subsManager.HasSubscriptionsForEvent<TestIntegrationEvent>().Should().BeFalse();
+        _subsManager.HasSubscriptionsForEvent<TestIntegrationEvent>().Should().BeTrue();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task UnsubscribeAsync_ShouldKeepRule_WhenOtherHandlersRemain()
+    {
+        _subsManager.AddSubscription<TestIntegrationEvent, TestHandler>();
+        _subsManager.AddSubscription<TestIntegrationEvent, SecondHandler>();
+
+        // Would NRE on AdministrationClient if DeleteRuleAsync ran while handlers remain.
+        await _bus.UnsubscribeAsync<TestIntegrationEvent, TestHandler>();
+
+        _subsManager.HasSubscriptionsForEvent<TestIntegrationEvent>().Should().BeTrue();
+        _subsManager.GetHandlersForEvent<TestIntegrationEvent>()
+            .Should()
+            .ContainSingle(s => s.HandlerType == typeof(SecondHandler));
     }
 
     [Test]
@@ -281,5 +300,10 @@ public class AzureServiceBusEventBusTests
     {
         public Task Handle(TestIntegrationEvent ev)
             => throw new InvalidOperationException("handler-failed");
+    }
+
+    private sealed class SecondHandler : IIntegrationEventHandler<TestIntegrationEvent>
+    {
+        public Task Handle(TestIntegrationEvent ev) => Task.CompletedTask;
     }
 }

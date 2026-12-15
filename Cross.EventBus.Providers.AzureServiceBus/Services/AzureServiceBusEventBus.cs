@@ -234,7 +234,7 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         }
     }
 
-    public Task UnsubscribeBatchAsync<TIntegrationEvent, TIntegrationEventHandler>()
+    public async Task UnsubscribeBatchAsync<TIntegrationEvent, TIntegrationEventHandler>()
         where TIntegrationEvent : IntegrationEvent
         where TIntegrationEventHandler : IIntegrationEventBatchHandler<TIntegrationEvent>
     {
@@ -242,14 +242,32 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
             "Unsubscribing batch handler {EventHandler} from event {EventName}",
             typeof(TIntegrationEventHandler).Name,
             typeof(TIntegrationEvent).Name);
+
         _subsManager.RemoveBatchSubscription<TIntegrationEvent, TIntegrationEventHandler>();
-        return Task.CompletedTask;
+        await DeleteSubjectRuleIfNoHandlersLeftAsync<TIntegrationEvent>().ConfigureAwait(false);
     }
 
     public async Task UnsubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>()
         where TIntegrationEvent : IntegrationEvent
         where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>
     {
+        _logger.LogInformation(
+            "Unsubscribing from event {EventName} with {EventHandler}",
+            typeof(TIntegrationEvent).Name,
+            typeof(TIntegrationEventHandler).Name);
+
+        _subsManager.RemoveSubscription<TIntegrationEvent, TIntegrationEventHandler>();
+        await DeleteSubjectRuleIfNoHandlersLeftAsync<TIntegrationEvent>().ConfigureAwait(false);
+    }
+
+    private async Task DeleteSubjectRuleIfNoHandlersLeftAsync<TIntegrationEvent>()
+        where TIntegrationEvent : IntegrationEvent
+    {
+        if (_subsManager.HasSubscriptionsForEvent<TIntegrationEvent>())
+        {
+            return;
+        }
+
         var eventName = typeof(TIntegrationEvent).Name.Replace(AzureServiceBusConst.INTEGRATION_EVENT_SUFFIX, "");
         var subscriptionName = ResolveEndpointName(eventName);
 
@@ -265,13 +283,7 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
             _logger.LogWarning("The messaging entity {EventName} Could not be found", eventName);
         }
 
-        _logger.LogInformation("Unsubscribing from event {EventName}", eventName);
-
-        _subsManager.RemoveSubscription<TIntegrationEvent, TIntegrationEventHandler>();
-        if (!_subsManager.HasSubscriptionsForEvent(typeof(TIntegrationEvent).Name))
-        {
-            _endpointNames.Remove(eventName);
-        }
+        _endpointNames.Remove(eventName);
     }
 
     public Task UnsubscribeDynamicAsync<TIntegrationEventHandler>(string eventName)
