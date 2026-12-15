@@ -38,8 +38,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Cross.EventBus.Contract" Version="[0.0.0,1.0.0)" />
-
     <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="$(MicrosoftEntityFrameworkCoreVersion)" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="$(MicrosoftNETTestSdkVersion)" />
 

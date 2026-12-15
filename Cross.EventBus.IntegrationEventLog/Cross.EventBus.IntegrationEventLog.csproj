@@ -32,12 +32,14 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Cross.EventBus.Contract" Version="[0.0.0,1.0.0)" />
-    <PackageReference Include="Cross.EventBus" Version="[0.0.0,1.0.0)" />
-
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="$(MicrosoftEntityFrameworkCoreVersion)" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="$(MicrosoftEntityFrameworkCoreVersion)" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="$(MicrosoftEntityFrameworkCoreVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Cross.EventBus.Contract\Cross.EventBus.Contract.csproj" />
+    <ProjectReference Include="..\Cross.EventBus\Cross.EventBus.csproj" />
   </ItemGroup>
 
 </Project>

@@ -31,8 +31,7 @@ jobs:
       BUILD_CONFIG: 'Release'
       SOLUTION: 'Cross.EventBus.slnx'
       QUALITY_GATE_WAIT: ${{ github.event_name == 'pull_request' }}
-      # Matches sibling PackageReference Version= in *.csproj (LocalCrossEventBus feed).
-      LOCAL_PACKAGE_VERSION: '0.0.0'
+      # Sibling corridors for packed nuspec come from SemVer major (inject-sibling-nuspec-deps.sh), not from csproj.
 
     runs-on: ubuntu-22.04 # ubuntu-latest
 
@@ -68,25 +67,6 @@ jobs:
       - name: Determine Version
         uses: gittools/actions/gitversion/execute@v4.7.0
         # defaults to configFilePath: GitVersion.yml (useConfigFile removed in v3+/v4)
-
-      # NuGet.config → LocalCrossEventBus (./artifacts/nuget). Sibling packages use PackageReference
-      # Version=$LOCAL_PACKAGE_VERSION; pack them in dependency order before solution restore.
-      - name: Bootstrap sibling packages into local feed
-        run: |
-          set -euo pipefail
-          mkdir -p artifacts/nuget
-          pack_local() {
-            local proj="$1"
-            local nuspec="$2"
-            dotnet restore "$proj"
-            dotnet build "$proj" --configuration "$BUILD_CONFIG" --no-restore -p:Version="$LOCAL_PACKAGE_VERSION"
-            nuget pack "$nuspec" -Version "$LOCAL_PACKAGE_VERSION" -OutputDirectory artifacts/nuget
-          }
-          pack_local Cross.EventBus.Contract/Cross.EventBus.Contract.csproj Cross.EventBus.Contract/config.nuspec
-          pack_local Cross.EventBus/Cross.EventBus.csproj Cross.EventBus/config.nuspec
-          pack_local Cross.EventBus.Providers.RabbitMQ/Cross.EventBus.Providers.RabbitMQ.csproj Cross.EventBus.Providers.RabbitMQ/config.nuspec
-          pack_local Cross.EventBus.Providers.AzureServiceBus/Cross.EventBus.Providers.AzureServiceBus.csproj Cross.EventBus.Providers.AzureServiceBus/config.nuspec
-          pack_local Cross.EventBus.IntegrationEventLog/Cross.EventBus.IntegrationEventLog.csproj Cross.EventBus.IntegrationEventLog/config.nuspec
 
       - name: Restore dependencies
         run: dotnet restore
@@ -136,8 +116,22 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
+      # Fill nuspec <dependencies> from external PackageReference in csproj (committed nuspecs stay empty of siblings).
       - name: Update nuspec dependencies
         uses: denis-peshkov/update-nuspec-action@v3
+
+      # ProjectReference siblings → NuGet version corridors only in config.nuspec (GitHub pack; not committed).
+      - name: Inject sibling nuspec dependency corridors
+        env:
+          SEM_VER: ${{ env.semVer }}
+        run: |
+          set -euo pipefail
+          # Corridor [major.0.0, nextMajor.0.0) from packed SemVer major.
+          major="${SEM_VER%%.*}"
+          major="${major:-0}"
+          next=$((major + 1))
+          corridor="[${major}.0.0,${next}.0.0)"
+          bash .github/workflows/scripts/inject-sibling-nuspec-deps.sh "$corridor"
 
       - name: Nuget Pack
         run: |

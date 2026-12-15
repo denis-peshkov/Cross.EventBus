@@ -44,7 +44,7 @@
 
   <ItemGroup>
     <PackageReference Include="Cross.Headers" Version="2.0.1" />
-    <PackageReference Include="Cross.EventBus.Contract" Version="[0.0.0,1.0.0)" />
+    
     <PackageReference Include="Microsoft.Extensions.Configuration" Version="$(MicrosoftExtConfigurationVersion)" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="$(MicrosoftExtDependencyInjectionVersion)" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="$(MicrosoftNETTestSdkVersion)" />

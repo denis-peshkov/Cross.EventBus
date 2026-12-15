@@ -1,5 +1,5 @@
 ---
-description: Cross.EventBus multi-async SemVer cascade — exclusive breaking rules + PackageReference only
+description: Cross.EventBus multi-async SemVer cascade — exclusive breaking rules + sibling refs
 alwaysApply: true
 ---
 
@@ -7,9 +7,9 @@ alwaysApply: true
 
 ## Sibling dependencies
 
-- Между пакетами `Cross.EventBus*` — **только** `PackageReference` с коридором, например `Version="[0.0.0,1.0.0)"`.
-- **Никогда** не ставить `ProjectReference` между sibling-пакетами ради CI.
-- Local/CI: bootstrap в `./artifacts/nuget` + restore с этим source.
+- Между пакетами `Cross.EventBus*` в solution — **только** `ProjectReference` (локально и в CI build/test).
+- SemVer-коридор sibling (`[x.0.0,y.0.0)`) **не** в csproj: только в `config.nuspec` при pack на GitHub (`inject-sibling-nuspec-deps.sh` после `update-nuspec-action`).
+- Не требовать bootstrap `./artifacts/nuget` для `dotnet build` / `dotnet test`.
 
 ## Breaking — не независимые флаги, а взаимоисключающая цепочка
 

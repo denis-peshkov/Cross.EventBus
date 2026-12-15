@@ -42,12 +42,15 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Cross.EventBus.Contract" Version="[0.0.0,1.0.0)" />
     <PackageReference Include="Cross.Headers" Version="2.0.1" />
 
     <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="$(MicrosoftExtConfigurationAbstractionsVersion)" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(MicrosoftExtDependencyInjectionAbstractionsVersion)" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="$(MicrosoftExtHostingAbstractionsVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Cross.EventBus.Contract\Cross.EventBus.Contract.csproj" />
   </ItemGroup>
 
 </Project>

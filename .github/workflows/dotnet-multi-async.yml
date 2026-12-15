@@ -1,7 +1,7 @@
 # Multi-package async versioning — declarative jobs + if (no planning scripts).
 #
-# Sibling packages: PackageReference corridors only (never ProjectReference between Cross.EventBus*).
-# Local/CI: bootstrap ./artifacts/nuget. Publish SemVer from per-package tags.
+# Sibling packages: ProjectReference in solution; SemVer corridors injected into config.nuspec only on GitHub pack.
+# Publish SemVer from per-package tags.
 #
 # Publish set = package paths-filter only (Providers never match Contract/EventBus).
 #
@@ -128,10 +128,9 @@ jobs:
         uses: gittools/actions/gitversion/execute@v4.7.0
         # defaults to configFilePath: GitVersion.yml (useConfigFile removed in v3+/v4)
 
-      # Local feed version = Contract major from tags (+1 if breaking_contract). Rewrites sibling
-      # PackageReference corridors in the working tree — no manual csproj corridor bumps.
-      # NuGet.config is gitignored — pass --source explicitly.
-      - name: Compute local feed corridor
+      # Sibling corridor for config.nuspec inject = Contract major from tags (+1 if breaking_contract).
+      # Solution uses ProjectReference only; corridors are not in csproj — written into nuspec on pack (CI working tree only).
+      - name: Compute sibling package corridor
         id: local_feed
         env:
           BREAKING_CONTRACT: ${{ needs.changes.outputs.breaking_contract }}
@@ -144,7 +143,7 @@ jobs:
 
           git fetch --tags --force origin 2>/dev/null || git fetch --tags --force || true
 
-          # Highest major among Cross.EventBus.Contract/vM.m.p tags (default 1 when none).
+          # Highest major among Cross.EventBus.Contract/vM.m.p tags (default 0 when none).
           current_major="$(
             git tag -l 'Cross.EventBus.Contract/v*' \
               | sed -n 's|^Cross\.EventBus\.Contract/v\([0-9][0-9]*\)\..*$|\1|p' \
@@ -153,7 +152,7 @@ jobs:
           )"
           current_major="${current_major:-0}"
 
-          # Only Contract BREAKING opens the next major corridor for all sibling PackageReferences.
+          # Only Contract BREAKING opens the next major corridor for sibling deps in packed nuspec.
           if [[ "${BREAKING_CONTRACT}" == "true" ]]; then
             major=$((current_major + 1))
           else
@@ -165,44 +164,19 @@ jobs:
           corridor="[${local_ver},${next_major}.0.0)"
           echo "Contract tag major=${current_major} → local_ver=${local_ver} corridor=${corridor}"
           echo "local_ver=${local_ver}" >> "$GITHUB_OUTPUT"
+          echo "corridor=${corridor}" >> "$GITHUB_OUTPUT"
 
-          # Align working-tree PackageReference ranges with the computed corridor (CI only; not committed).
-          while IFS= read -r -d '' csproj; do
-            perl -i -pe \
-              's/(PackageReference Include="Cross\.EventBus(?:\.Contract)?" Version=")[^"]+"/${1}'"${corridor}"'"/g' \
-              "$csproj"
-          done < <(find . -name '*.csproj' -print0)
-
-      # Fill nuspec <dependencies> from csproj before bootstrap pack (committed nuspecs stay empty).
+      # Fill nuspec <dependencies> from external PackageReference in csproj (committed nuspecs stay empty of siblings).
       - name: Update nuspec dependencies
         uses: denis-peshkov/update-nuspec-action@v3
 
-      - name: Bootstrap sibling packages into local feed
-        env:
-          LOCAL_VER: ${{ steps.local_feed.outputs.local_ver }}
-        run: |
-          set -euo pipefail
-          mkdir -p artifacts/nuget
-          pack_local() {
-            local proj="$1"
-            local nuspec="$2"
-            dotnet restore "$proj" \
-              --source ./artifacts/nuget \
-              --source https://api.nuget.org/v3/index.json
-            dotnet build "$proj" --configuration "$BUILD_CONFIG" --no-restore -p:Version="$LOCAL_VER"
-            nuget pack "$nuspec" -Version "$LOCAL_VER" -OutputDirectory artifacts/nuget
-          }
-          pack_local Cross.EventBus.Contract/Cross.EventBus.Contract.csproj Cross.EventBus.Contract/config.nuspec
-          pack_local Cross.EventBus/Cross.EventBus.csproj Cross.EventBus/config.nuspec
-          pack_local Cross.EventBus.Providers.RabbitMQ/Cross.EventBus.Providers.RabbitMQ.csproj Cross.EventBus.Providers.RabbitMQ/config.nuspec
-          pack_local Cross.EventBus.Providers.AzureServiceBus/Cross.EventBus.Providers.AzureServiceBus.csproj Cross.EventBus.Providers.AzureServiceBus/config.nuspec
-          pack_local Cross.EventBus.IntegrationEventLog/Cross.EventBus.IntegrationEventLog.csproj Cross.EventBus.IntegrationEventLog/config.nuspec
+      # ProjectReference siblings → NuGet version corridors only in config.nuspec (GitHub pack; not committed).
+      - name: Inject sibling nuspec dependency corridors
+        run: bash .github/workflows/scripts/inject-sibling-nuspec-deps.sh "${{ steps.local_feed.outputs.corridor }}"
 
+      # ProjectReference graph — no local artifacts/nuget bootstrap required.
       - name: Restore dependencies
-        run: |
-          dotnet restore \
-            --source ./artifacts/nuget \
-            --source https://api.nuget.org/v3/index.json
+        run: dotnet restore
 
 
       - name: Build
@@ -248,8 +222,13 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
+      # Fill nuspec <dependencies> from external PackageReference in csproj (committed nuspecs stay empty of siblings).
       - name: Update nuspec dependencies
         uses: denis-peshkov/update-nuspec-action@v3
+
+      # ProjectReference siblings → NuGet version corridors only in config.nuspec (GitHub pack; not committed).
+      - name: Inject sibling nuspec dependency corridors
+        run: bash .github/workflows/scripts/inject-sibling-nuspec-deps.sh "${{ steps.local_feed.outputs.corridor }}"
 
       - uses: actions/upload-artifact@v4
         with:

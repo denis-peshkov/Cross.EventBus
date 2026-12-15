@@ -68,7 +68,7 @@ Do not mix refactoring, formatting untouched files, and a feature in one PR. Dri
 - New `.cs` / `.csproj` / `.sln` / `.slnx` files — **UTF-8 with BOM**.
 - Tests — **NUnit** + FluentAssertions; prefer method names `Given[X]_When[Y]_Then[Z]` (async → `…Async`); add/update tests with behavior changes.
 - Library awaits: `ConfigureAwait(false)` where CA2007 applies; tests may differ (see `.editorconfig`).
-- Sibling packages in this repo use **PackageReference** (fixed version) plus local feed `./artifacts/nuget` (`NuGet.config`). Keep PackageReference versions aligned across projects when bumping.
+- Sibling packages: **ProjectReference** only. SemVer corridors for siblings are written into `config.nuspec` on GitHub pack (`inject-sibling-nuspec-deps.sh`), not in csproj.
 
 ---
 
@@ -227,7 +227,7 @@ After approval — merge into `dev`. Release to `master` and NuGet publish is a 
 
 ### Local run
 
-Ensure local sibling packages exist (or pack them into `./artifacts/nuget` first — see `NuGet.config`):
+Sibling packages use `ProjectReference` by default — no local NuGet feed required:
 
 ```bash
 dotnet build Cross.EventBus.slnx

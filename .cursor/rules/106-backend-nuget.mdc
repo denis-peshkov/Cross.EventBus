@@ -15,10 +15,8 @@ alwaysApply: false
 
 ## Sibling packages in this repo (обязательно)
 
-- Между пакетами `Cross.EventBus*` в solution — **только** `PackageReference` с SemVer-коридором, например:
-  `<PackageReference Include="Cross.EventBus.Contract" Version="[0.0.0,1.0.0)" />`
-- **Запрещено** заменять sibling-зависимости на `ProjectReference` «чтобы собралось в CI».
-- Локальный/CI restore siblings — через feed `./artifacts/nuget` (bootstrap в workflow; `NuGet.config` может быть gitignore).
+- Между `Cross.EventBus*` в solution — **только** `ProjectReference`.
+- Коридор min/max sibling в **nupkg** выставляет CI при pack: `inject-sibling-nuspec-deps.sh` → `config.nuspec` (после `update-nuspec-action` для внешних PackageReference).
 - Microsoft.Extensions.* у consumers (Providers / IEL) по TFM **выравнивать** с `Cross.EventBus`, иначе CS1705 при сборке против local nupkg.
 
 ## Target frameworks

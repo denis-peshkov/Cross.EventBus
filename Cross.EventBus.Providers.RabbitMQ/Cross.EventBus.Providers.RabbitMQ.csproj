@@ -43,13 +43,16 @@
 
   <ItemGroup>
     <PackageReference Include="Cross.DependencyInjection" Version="8.0.0" />
-    <PackageReference Include="Cross.EventBus.Contract" Version="[0.0.0,1.0.0)" />
-    <PackageReference Include="Cross.EventBus" Version="[0.0.0,1.0.0)" />
 
     <PackageReference Include="AspNetCore.HealthChecks.Rabbitmq" Version="$(AspNetCoreHealthChecksRabbitmqVersion)" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="$(MicrosoftExtLoggingAbstractionsVersion)" />
     <PackageReference Include="Polly" Version="7.2.3" />
     <PackageReference Include="RabbitMQ.Client" Version="$(RabbitMQClientVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Cross.EventBus.Contract\Cross.EventBus.Contract.csproj" />
+    <ProjectReference Include="..\Cross.EventBus\Cross.EventBus.csproj" />
   </ItemGroup>
 
 </Project>

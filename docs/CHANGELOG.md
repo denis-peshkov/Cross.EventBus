@@ -20,6 +20,7 @@ Published versions: [GitHub Releases](https://github.com/denis-peshkov/Cross.Eve
 ### Changed
 
 - Package projects: no hard-coded `<Version>` / `PackageId` / NuGet Description·Tags·Readme; version comes from CI `-p:Version=`.
+- Sibling packages: `ProjectReference` in the solution; SemVer corridors for siblings injected into `config.nuspec` on GitHub pack only.
 - Azure Service Bus provider: drop unused direct `Serilog.AspNetCore` reference.
 - `.editorconfig`: `wrap_extends_list_style = chop_if_long` (do not always split base/interface lists).
 
