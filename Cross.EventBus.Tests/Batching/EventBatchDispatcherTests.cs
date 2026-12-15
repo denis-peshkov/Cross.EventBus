@@ -273,6 +273,66 @@ public class EventBatchDispatcherTests
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task EnqueueAsync_ShouldReclaimIdleBuckets_AfterGroupByFlush()
+    {
+        var handled = new List<IReadOnlyList<BatchTestIntegrationEvent>>();
+        await using var provider = BuildProvider(handled);
+
+        var dispatcher = new EventBatchDispatcher();
+        var options = new IntegrationEventBatchOptions
+        {
+            MessageLimit = 1,
+            TimeLimit = TimeSpan.FromMinutes(1),
+            GroupBy = ev => ((BatchTestIntegrationEvent)ev).Group!
+        };
+        var subscription = SubscriptionInfo.Batch(typeof(RecordingBatchHandler), options);
+        var scopeFactory = provider.GetRequiredService<IServiceScopeFactory>();
+
+        for (var i = 0; i < 20; i++)
+        {
+            await dispatcher.EnqueueAsync(
+                new BatchTestIntegrationEvent { Value = i, Group = $"g{i}" },
+                subscription,
+                typeof(BatchTestIntegrationEvent),
+                scopeFactory);
+        }
+
+        handled.Should().HaveCount(20);
+        dispatcher.BucketCount.Should().Be(0, "idle GroupBy buckets must be removed after flush");
+
+        await dispatcher.DisposeAsync();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task EnqueueAsync_ShouldDetachCancellation_AfterFlushCompletes()
+    {
+        var handled = new List<IReadOnlyList<BatchTestIntegrationEvent>>();
+        await using var provider = BuildProvider(handled);
+
+        var dispatcher = new EventBatchDispatcher();
+        var options = new IntegrationEventBatchOptions { MessageLimit = 1, TimeLimit = TimeSpan.FromMinutes(1) };
+        var subscription = SubscriptionInfo.Batch(typeof(RecordingBatchHandler), options);
+        using var cts = new CancellationTokenSource();
+
+        var enqueue = dispatcher.EnqueueAsync(
+            new BatchTestIntegrationEvent { Value = 1 },
+            subscription,
+            typeof(BatchTestIntegrationEvent),
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            cts.Token);
+
+        await enqueue.WaitAsync(TimeSpan.FromSeconds(2));
+        cts.Cancel();
+
+        enqueue.IsCompletedSuccessfully.Should().BeTrue();
+        handled.Should().ContainSingle();
+
+        await dispatcher.DisposeAsync();
+    }
+
     private static ServiceProvider BuildProvider(List<IReadOnlyList<BatchTestIntegrationEvent>> handled)
     {
         var services = new ServiceCollection();

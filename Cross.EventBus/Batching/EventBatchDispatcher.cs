@@ -2,12 +2,18 @@
 
 /// <summary>
 /// In-process batch accumulator keyed by handler type, event type, and optional group key.
+/// One <see cref="IntegrationEventBatchOptions"/> set per handler+event is assumed (first bucket wins).
 /// </summary>
 public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposable
 {
     private readonly ConcurrentDictionary<string, BatchBucket> _buckets = new ConcurrentDictionary<string, BatchBucket>();
 
     private volatile bool _disposed;
+
+    /// <summary>
+    /// Active batch buckets (tests / diagnostics). Idle buckets are removed after flush.
+    /// </summary>
+    internal int BucketCount => _buckets.Count;
 
     public Task EnqueueAsync(
         IntegrationEvent integrationEvent,
@@ -46,13 +52,32 @@ public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposab
             throw new ArgumentNullException(nameof(scopeFactory));
         }
 
-        var groupKey = subscription.BatchOptions.GroupBy?.Invoke(integrationEvent) ?? string.Empty;
-        var bucketKey = $"{subscription.HandlerType.FullName}|{eventType.FullName}|{groupKey}";
-        var bucket = _buckets.GetOrAdd(
-            bucketKey,
-            _ => new BatchBucket(subscription.HandlerType, eventType, subscription.BatchOptions, scopeFactory));
+        var options = subscription.BatchOptions;
+        var groupKey = options.GroupBy?.Invoke(integrationEvent) ?? string.Empty;
+        var bucketKey = BuildBucketKey(subscription.HandlerType, eventType, groupKey);
 
-        return bucket.EnqueueAsync(integrationEvent, cancellationToken);
+        // Reclaim may dispose a bucket still briefly visible in the map — retry with a fresh instance.
+        while (true)
+        {
+            if (_disposed)
+            {
+                throw new ObjectDisposedException(nameof(EventBatchDispatcher));
+            }
+
+            var bucket = _buckets.GetOrAdd(
+                bucketKey,
+                key => new BatchBucket(key, subscription.HandlerType, eventType, options, scopeFactory, TryReclaimBucket));
+
+            if (bucket.TryEnqueue(integrationEvent, cancellationToken, out var completion))
+            {
+                return completion;
+            }
+
+            if (_buckets.TryRemove(bucketKey, out var removed) && ReferenceEquals(removed, bucket))
+            {
+                bucket.ReleaseResources();
+            }
+        }
     }
 
     public async ValueTask DisposeAsync()
@@ -71,8 +96,21 @@ public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposab
         _buckets.Clear();
     }
 
+    private static string BuildBucketKey(Type handlerType, Type eventType, string groupKey)
+        => string.Concat(handlerType.FullName, "|", eventType.FullName, "|", groupKey);
+
+    private void TryReclaimBucket(string bucketKey, BatchBucket bucket)
+    {
+        if (_buckets.TryRemove(bucketKey, out var removed) && ReferenceEquals(removed, bucket))
+        {
+            bucket.ReleaseResources();
+        }
+    }
+
     private sealed class BatchBucket : IAsyncDisposable
     {
+        private readonly string _bucketKey;
+
         private readonly Type _handlerType;
 
         private readonly Type _eventType;
@@ -80,6 +118,8 @@ public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposab
         private readonly IntegrationEventBatchOptions _options;
 
         private readonly IServiceScopeFactory _scopeFactory;
+
+        private readonly Action<string, BatchBucket> _onIdle;
 
         private readonly SemaphoreSlim _concurrency;
 
@@ -93,25 +133,39 @@ public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposab
 
         private bool _disposed;
 
+        private bool _resourcesReleased;
+
         public BatchBucket(
+            string bucketKey,
             Type handlerType,
             Type eventType,
             IntegrationEventBatchOptions options,
-            IServiceScopeFactory scopeFactory)
+            IServiceScopeFactory scopeFactory,
+            Action<string, BatchBucket> onIdle)
         {
+            _bucketKey = bucketKey;
             _handlerType = handlerType;
             _eventType = eventType;
             _options = options;
             _scopeFactory = scopeFactory;
+            _onIdle = onIdle;
             _concurrency = new SemaphoreSlim(options.ConcurrencyLimit, options.ConcurrencyLimit);
         }
 
-        public Task EnqueueAsync(IntegrationEvent integrationEvent, CancellationToken cancellationToken)
+        public bool TryEnqueue(
+            IntegrationEvent integrationEvent,
+            CancellationToken cancellationToken,
+            out Task completion)
         {
             var pending = new PendingItem(integrationEvent);
             lock (_gate)
             {
-                ThrowIfDisposed();
+                if (_disposed)
+                {
+                    completion = Task.CompletedTask;
+                    return false;
+                }
+
                 _pending.Add(pending);
                 if (_pending.Count >= _options.MessageLimit)
                 {
@@ -125,11 +179,9 @@ public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposab
                 }
             }
 
-            cancellationToken.Register(
-                static state => ((PendingItem)state!).TryCancel(),
-                pending);
-
-            return pending.Completion.Task;
+            pending.AttachCancellation(cancellationToken);
+            completion = pending.Completion.Task;
+            return true;
         }
 
         private void EnsureTimer_NoLock()
@@ -154,7 +206,6 @@ public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposab
 
         private void OnTimer()
         {
-            List<PendingItem> toFlush;
             lock (_gate)
             {
                 if (_disposed || _pending.Count == 0)
@@ -164,7 +215,7 @@ public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposab
                 }
 
                 StopTimer_NoLock();
-                toFlush = TakePending_NoLock();
+                var toFlush = TakePending_NoLock();
                 StartFlush_NoLock(toFlush);
             }
         }
@@ -190,18 +241,34 @@ public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposab
             var flushTask = FlushAsync(items);
             _inflightFlushes.Add(flushTask);
             _ = flushTask.ContinueWith(
-                static (completed, state) =>
-                {
-                    var bucket = (BatchBucket)state!;
-                    lock (bucket._gate)
-                    {
-                        bucket._inflightFlushes.Remove(completed);
-                    }
-                },
+                static (completed, state) => ((BatchBucket)state!).OnFlushCompleted(completed),
                 this,
                 CancellationToken.None,
                 TaskContinuationOptions.ExecuteSynchronously,
                 TaskScheduler.Default);
+        }
+
+        private void OnFlushCompleted(Task completed)
+        {
+            var reclaim = false;
+            lock (_gate)
+            {
+                _inflightFlushes.Remove(completed);
+                if (!_disposed && _pending.Count == 0 && _inflightFlushes.Count == 0)
+                {
+                    // Mark closed before map removal so concurrent TryEnqueue retries instead of using a dead bucket.
+                    _disposed = true;
+                    StopTimer_NoLock();
+                    reclaim = true;
+                }
+            }
+
+            if (reclaim)
+            {
+                _onIdle(_bucketKey, this);
+                // Always release even if map removal raced — bucket is sealed and must not keep the semaphore.
+                ReleaseResources();
+            }
         }
 
         private async Task FlushAsync(List<PendingItem> items)
@@ -278,6 +345,25 @@ public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposab
             return list;
         }
 
+        /// <summary>
+        /// Idempotent release of bucket resources after reclaim or dispose.
+        /// </summary>
+        public void ReleaseResources()
+        {
+            lock (_gate)
+            {
+                if (_resourcesReleased)
+                {
+                    return;
+                }
+
+                _resourcesReleased = true;
+                StopTimer_NoLock();
+            }
+
+            _concurrency.Dispose();
+        }
+
         public async ValueTask DisposeAsync()
         {
             List<PendingItem> remaining;
@@ -312,20 +398,14 @@ public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposab
             }
             finally
             {
-                _concurrency.Dispose();
-            }
-        }
-
-        private void ThrowIfDisposed()
-        {
-            if (_disposed)
-            {
-                throw new ObjectDisposedException(nameof(BatchBucket));
+                ReleaseResources();
             }
         }
 
         private sealed class PendingItem
         {
+            private CancellationTokenRegistration _cancellationRegistration;
+
             public PendingItem(IntegrationEvent integrationEvent)
             {
                 Event = integrationEvent;
@@ -336,11 +416,41 @@ public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposab
 
             public TaskCompletionSource Completion { get; }
 
-            public void TrySetResult() => Completion.TrySetResult();
+            public void AttachCancellation(CancellationToken cancellationToken)
+            {
+                if (!cancellationToken.CanBeCanceled)
+                {
+                    return;
+                }
 
-            public void TrySetException(Exception exception) => Completion.TrySetException(exception);
+                _cancellationRegistration = cancellationToken.Register(
+                    static state => ((PendingItem)state!).TryCancel(),
+                    this);
+            }
 
-            public void TryCancel() => Completion.TrySetCanceled();
+            public void TrySetResult()
+            {
+                DisposeCancellationRegistration();
+                Completion.TrySetResult();
+            }
+
+            public void TrySetException(Exception exception)
+            {
+                DisposeCancellationRegistration();
+                Completion.TrySetException(exception);
+            }
+
+            public void TryCancel()
+            {
+                DisposeCancellationRegistration();
+                Completion.TrySetCanceled();
+            }
+
+            private void DisposeCancellationRegistration()
+            {
+                _cancellationRegistration.Dispose();
+                _cancellationRegistration = default;
+            }
         }
     }
 }
