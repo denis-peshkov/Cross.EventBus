@@ -13,9 +13,11 @@
 ![Activity](https://img.shields.io/github/commit-activity/m/denis-peshkov/Cross.EventBus)
 ![Activity](https://img.shields.io/github/commit-activity/y/denis-peshkov/Cross.EventBus)
 
+![TFM](https://img.shields.io/badge/TFM-net7.0%20%7C%20net8.0%20%7C%20net9.0%20%7C%20net10.0%20%7C%20net11.0-512BD4)
+
 # Cross.EventBus
 
-![EventBus](icon.png)
+<img src="icon.png" alt="EventBus" width="25%" />
 
 .NET integration-event bus for distributed applications and SOA. Applications publish and subscribe only through the `Cross.EventBus` facade. RabbitMQ and Azure Service Bus are transports.
 
@@ -107,10 +109,12 @@ services.AddCrossEventBus(bus =>
 
     // bus.UseOutbox<MyDbContext>();
 
-    bus.AddHandler<OrderStartedIntegrationEvent, OrderStartedIntegrationEventHandler>();
+    bus.AddHandler<OrderStartedIntegrationEvent, OrderStartedIntegrationEventHandler>("ordering.order-started"); // optional endpoint name
     bus.AddHandler<OrderPaidIntegrationEvent, OrderPaidIntegrationEventHandler>();
 });
 ```
+
+Optional endpoint name sets the RabbitMQ queue or Azure Service Bus subscription name; omit it to keep the default.
 
 Publish through `IEventBus` (`Cross.EventBus.Integrations`). Tests can call `AddCrossEventBus(configuration, configure)` when configuration is not already a singleton on the collection.
 
@@ -154,10 +158,10 @@ Getting started and package roles are in this README. Behaviour is covered by `C
 ## Roadmap
 
 - ~~Fluent `AddCrossEventBus` + `AddHandler` (subscribe on host start)~~
+- ~~Per-handler endpoint name~~
 - Sagas / state machines
 - Job consumers
 - Batch consumers
-- Per-handler endpoint name
 - Several handlers on one queue
 - Opt out of automatic subscribe
 - Endpoint name formatter

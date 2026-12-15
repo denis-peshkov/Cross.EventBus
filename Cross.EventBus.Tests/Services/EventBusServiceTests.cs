@@ -62,7 +62,20 @@ public class EventBusServiceTests
         await _eventBusService.SubscribeAsync<TestQueueIntegrationEvent, TestQueueIntegrationEventHandler>();
 
         _transportMock.Verify(
-            x => x.SubscribeAsync<TestQueueIntegrationEvent, TestQueueIntegrationEventHandler>(),
+            x => x.SubscribeAsync<TestQueueIntegrationEvent, TestQueueIntegrationEventHandler>(null),
+            Times.Once);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task SubscribeAsync_ShouldPassEndpointNameToTransport()
+    {
+        const string endpointName = "ordering.order-started";
+
+        await _eventBusService.SubscribeAsync<TestQueueIntegrationEvent, TestQueueIntegrationEventHandler>(endpointName);
+
+        _transportMock.Verify(
+            x => x.SubscribeAsync<TestQueueIntegrationEvent, TestQueueIntegrationEventHandler>(endpointName),
             Times.Once);
     }
 

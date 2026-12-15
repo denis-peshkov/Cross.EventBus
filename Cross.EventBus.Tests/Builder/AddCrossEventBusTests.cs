@@ -9,7 +9,7 @@ public class AddCrossEventBusTests
     {
         var eventBus = new Mock<IEventBus>(MockBehavior.Strict);
         eventBus
-            .Setup(x => x.SubscribeAsync<TestQueueIntegrationEvent, TestQueueIntegrationEventHandler>())
+            .Setup(x => x.SubscribeAsync<TestQueueIntegrationEvent, TestQueueIntegrationEventHandler>(null))
             .Returns(Task.CompletedTask);
 
         var configuration = new ConfigurationBuilder().Build();
@@ -39,7 +39,34 @@ public class AddCrossEventBusTests
         }
 
         eventBus.Verify(
-            x => x.SubscribeAsync<TestQueueIntegrationEvent, TestQueueIntegrationEventHandler>(),
+            x => x.SubscribeAsync<TestQueueIntegrationEvent, TestQueueIntegrationEventHandler>(null),
+            Times.Once);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task AddHandler_WithEndpointName_ShouldPassOverrideToSubscribe()
+    {
+        const string endpointName = "ordering.order-started";
+        var eventBus = new Mock<IEventBus>(MockBehavior.Strict);
+        eventBus
+            .Setup(x => x.SubscribeAsync<TestQueueIntegrationEvent, TestQueueIntegrationEventHandler>(endpointName))
+            .Returns(Task.CompletedTask);
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(eventBus.Object);
+        services.AddCrossEventBus(new ConfigurationBuilder().Build(), bus =>
+            bus.AddHandler<TestQueueIntegrationEvent, TestQueueIntegrationEventHandler>(endpointName));
+
+        await using var provider = services.BuildServiceProvider();
+        foreach (var hosted in provider.GetServices<IHostedService>())
+        {
+            await hosted.StartAsync(CancellationToken.None);
+        }
+
+        eventBus.Verify(
+            x => x.SubscribeAsync<TestQueueIntegrationEvent, TestQueueIntegrationEventHandler>(endpointName),
             Times.Once);
     }
 

@@ -7,7 +7,7 @@ public interface IEventBusTransport
 {
     Task PublishAsync(IntegrationEvent integrationEvent);
 
-    Task SubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>()
+    Task SubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>(string? endpointName = null)
         where TIntegrationEvent : IntegrationEvent
         where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>;
 

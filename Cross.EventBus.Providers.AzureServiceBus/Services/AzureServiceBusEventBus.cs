@@ -12,6 +12,8 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
 
     private readonly IDictionary<string, ServiceBusSender> _senders;
 
+    private readonly Dictionary<string, string> _endpointNames = new Dictionary<string, string>();
+
     private readonly List<ServiceBusProcessor> _processors;
 
     private readonly string _subscriptionName;
@@ -90,23 +92,29 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         return Task.CompletedTask;
     }
 
-    public async Task SubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>()
+    public async Task SubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>(string? endpointName = null)
         where TIntegrationEvent : IntegrationEvent
         where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>
     {
         var eventName = typeof(TIntegrationEvent).Name.Replace(AzureServiceBusConst.INTEGRATION_EVENT_SUFFIX, "");
+        if (!string.IsNullOrWhiteSpace(endpointName))
+        {
+            _endpointNames[eventName] = endpointName;
+        }
+
+        var subscriptionName = ResolveEndpointName(eventName);
 
         var containsKey = _subsManager.HasSubscriptionsForEvent<TIntegrationEvent>();
         if (!containsKey)
         {
-            await CreateTopicAndSubscriptionAsync(eventName, _subscriptionName);
-            await RegisterSubscriptionClientMessageHandlerAsync(eventName);
+            await CreateTopicAndSubscriptionAsync(eventName, subscriptionName);
+            await RegisterSubscriptionClientMessageHandlerAsync(eventName, subscriptionName);
             try
             {
-                bool isSubExists = await _azureServiceBusPersistentConnection.AdministrationClient.SubscriptionExistsAsync(eventName, _subscriptionName);
+                bool isSubExists = await _azureServiceBusPersistentConnection.AdministrationClient.SubscriptionExistsAsync(eventName, subscriptionName);
                 if (isSubExists)
                 {
-                    await _azureServiceBusPersistentConnection.AdministrationClient.CreateRuleAsync(eventName, _subscriptionName, new CreateRuleOptions { Filter = new CorrelationRuleFilter { Subject = eventName }, Name = $"{eventName}.{_subscriptionName}" });
+                    await _azureServiceBusPersistentConnection.AdministrationClient.CreateRuleAsync(eventName, subscriptionName, new CreateRuleOptions { Filter = new CorrelationRuleFilter { Subject = eventName }, Name = $"{eventName}.{subscriptionName}" });
                 }
             }
             catch (ServiceBusException)
@@ -118,6 +126,16 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         _logger.LogInformation("Subscribing to event {EventName} with {EventHandler}", eventName, typeof(TIntegrationEventHandler).Name);
 
         _subsManager.AddSubscription<TIntegrationEvent, TIntegrationEventHandler>();
+    }
+
+    private string ResolveEndpointName(string eventName)
+    {
+        if (_endpointNames.TryGetValue(eventName, out var endpointName) && !string.IsNullOrWhiteSpace(endpointName))
+        {
+            return endpointName;
+        }
+
+        return _subscriptionName ?? string.Empty;
     }
 
     private async Task CreateTopicAndSubscriptionAsync(string eventName, string subscriptionName)
@@ -156,12 +174,13 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>
     {
         var eventName = typeof(TIntegrationEvent).Name.Replace(AzureServiceBusConst.INTEGRATION_EVENT_SUFFIX, "");
+        var subscriptionName = ResolveEndpointName(eventName);
 
         try
         {
             await _azureServiceBusPersistentConnection
                 .AdministrationClient
-                .DeleteRuleAsync(eventName, _subscriptionName, $"{eventName}.{_subscriptionName}");
+                .DeleteRuleAsync(eventName, subscriptionName, $"{eventName}.{subscriptionName}");
         }
         catch (ServiceBusException ex) when (ex.Reason == ServiceBusFailureReason.MessagingEntityNotFound)
         {
@@ -171,6 +190,10 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         _logger.LogInformation("Unsubscribing from event {EventName}", eventName);
 
         _subsManager.RemoveSubscription<TIntegrationEvent, TIntegrationEventHandler>();
+        if (!_subsManager.HasSubscriptionsForEvent(typeof(TIntegrationEvent).Name))
+        {
+            _endpointNames.Remove(eventName);
+        }
     }
 
     public Task UnsubscribeDynamicAsync<TIntegrationEventHandler>(string eventName)
@@ -182,10 +205,10 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         return Task.CompletedTask;
     }
 
-    private async Task RegisterSubscriptionClientMessageHandlerAsync(string topicName)
+    private async Task RegisterSubscriptionClientMessageHandlerAsync(string topicName, string subscriptionName)
     {
         var options = new ServiceBusProcessorOptions { MaxConcurrentCalls = 10, AutoCompleteMessages = false };
-        var processor = _azureServiceBusPersistentConnection.TopicClient.CreateProcessor(topicName, _subscriptionName, options);
+        var processor = _azureServiceBusPersistentConnection.TopicClient.CreateProcessor(topicName, subscriptionName, options);
 
         processor.ProcessMessageAsync +=
             async args =>

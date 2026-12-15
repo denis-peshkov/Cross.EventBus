@@ -87,32 +87,14 @@ services.AddCrossEventBus(bus =>
 
 ---
 
-## [ ] Своё имя очереди (endpoint) у handler/consumer
-
-**Зачем:** дать override дефолтного `{EventName}.{SubscriptionClientName}`, когда сервису нужна стабильная/короткая/общая с внешними системами очередь, без смены `SubscriptionClientName` целиком.
-
-**Ориентир MT:** `AddConsumer<T>().Endpoint(e => e.Name = "...")` / `ConsumerDefinition.EndpointName`.
-
-**Эскиз:**
-```csharp
-bus.AddHandler<OrderStartedIntegrationEvent, OrderStartedHandler>(o =>
-{
-    o.EndpointName = "ordering.order-started";
-});
-```
-
-**Критерий готовности:** без override — старое имя; с override — Rabbit queue / Azure subscription (или согласованное имя) берутся из опции; тесты на оба пути.
-
----
-
 ## [ ] Несколько handlers → одна очередь
 
 **Зачем:** сгруппировать связанные события на одном endpoint (общий prefetch, проще ops, меньше очередей), как в MT при одинаковом `Endpoint.Name` или ручном `ReceiveEndpoint` + несколько `ConfigureConsumer`.
 
 **Эскиз:**
 ```csharp
-bus.AddHandler<OrderStartedIntegrationEvent, OrderStartedHandler>(o => o.EndpointName = "ordering");
-bus.AddHandler<OrderPaidIntegrationEvent, OrderPaidHandler>(o => o.EndpointName = "ordering");
+bus.AddHandler<OrderStartedIntegrationEvent, OrderStartedHandler>("ordering");
+bus.AddHandler<OrderPaidIntegrationEvent, OrderPaidHandler>("ordering");
 ```
 
 **Критерий готовности:** оба handler’а читают одну очередь; диспетчеризация по типу/routing key как сейчас; документированы ограничения (retry/middleware на shared endpoint).
@@ -146,13 +128,4 @@ bus.SetEndpointNameFormatter(new KebabCaseEndpointNameFormatter(prefix: "orderin
 // или сохраняем текущий шаблон как DefaultEndpointNameFormatter
 ```
 
-**Критерий готовности:** дефолтный formatter = текущая конвенция `{EventName}.{SubscriptionClientName}`; кастомный formatter подключается одним вызовом; override `EndpointName` имеет приоритет над formatter.
-
----
-
-## Связанный контекст
-
-| Тема | Решение |
-|------|---------|
-| Auto-subscribe через `IHostedService` | входит в задачу `AddCrossEventBus` + `AddHandler` |
-| Outbox `UseOutbox<TDbContext>` | поверх Cross.EventBus.IntegrationEventLog; можно отдельной задачей после fluent builder |
+**Критерий готовности:** дефолтный formatter = текущая конвенция `{EventName}.{SubscriptionClientName}`; кастомный formatter подключается одним вызовом; явный `AddHandler(..., endpointName)` имеет приоритет над formatter.

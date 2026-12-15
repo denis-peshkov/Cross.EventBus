@@ -39,10 +39,10 @@ public class EventBusService : IEventBus
         }
     }
 
-    public Task SubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>()
+    public Task SubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>(string? endpointName = null)
         where TIntegrationEvent : IntegrationEvent
         where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>
-        => _transport.SubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>();
+        => _transport.SubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>(endpointName);
 
     public Task SubscribeDynamicAsync<TIntegrationEventHandler>(string eventName)
         where TIntegrationEventHandler : IDynamicIntegrationEventHandler

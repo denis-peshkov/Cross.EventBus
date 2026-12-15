@@ -16,7 +16,7 @@ internal sealed class EventBusBuilder : IEventBusBuilder
 
     public IReadOnlyList<EventBusHandlerRegistration> Registrations => _registrations;
 
-    public IEventBusBuilder AddHandler<TEvent, THandler>()
+    public IEventBusBuilder AddHandler<TEvent, THandler>(string? endpointName = null)
         where TEvent : IntegrationEvent
         where THandler : class, IIntegrationEventHandler<TEvent>
     {
@@ -25,7 +25,7 @@ internal sealed class EventBusBuilder : IEventBusBuilder
             new EventBusHandlerRegistration(
                 typeof(TEvent),
                 typeof(THandler),
-                bus => bus.SubscribeAsync<TEvent, THandler>()));
+                bus => bus.SubscribeAsync<TEvent, THandler>(endpointName)));
 
         return this;
     }

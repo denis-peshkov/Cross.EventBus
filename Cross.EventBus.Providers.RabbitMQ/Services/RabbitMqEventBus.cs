@@ -14,6 +14,8 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
 
     private readonly Dictionary<string, IModel> _consumerChannels = new Dictionary<string, IModel>();
 
+    private readonly Dictionary<string, string> _endpointNames = new Dictionary<string, string>();
+
     private readonly string _serviceName;
 
     private readonly AsyncRetryPolicy _retryPolicy;
@@ -48,11 +50,12 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         }
 
         using var channel = _persistentConnection.CreateChannel();
-        channel.QueueUnbind($"{eventName}.{_serviceName}", eventName, eventName);
+        channel.QueueUnbind(ResolveEndpointName(eventName), eventName, eventName);
         if (_subsManager.IsEmpty)
         {
             _consumerChannels[eventName].Close();
             _consumerChannels.Remove(eventName);
+            _endpointNames.Remove(eventName);
         }
     }
 
@@ -110,17 +113,32 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         return Task.CompletedTask;
     }
 
-    public Task SubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>()
+    public Task SubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>(string? endpointName = null)
         where TIntegrationEvent : IntegrationEvent
         where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>
     {
         var eventName = _subsManager.GetEventKey<TIntegrationEvent>();
         var eventHandlerName = typeof(TIntegrationEventHandler).GetGenericTypeName();
+        if (!string.IsNullOrWhiteSpace(endpointName))
+        {
+            _endpointNames[eventName] = endpointName;
+        }
+
         DoInternalSubscription(eventName);
         _logger.IntegrationLog(eventName, _serviceName, LogLevel.Debug, "Subscribing to event {IntegrationEventType} with {IntegrationEventHandler}", eventName, eventHandlerName);
         _subsManager.AddSubscription<TIntegrationEvent, TIntegrationEventHandler>();
         StartBasicConsume(eventName);
         return Task.CompletedTask;
+    }
+
+    private string ResolveEndpointName(string eventName)
+    {
+        if (_endpointNames.TryGetValue(eventName, out var endpointName) && !string.IsNullOrWhiteSpace(endpointName))
+        {
+            return endpointName;
+        }
+
+        return $"{eventName}.{_serviceName}";
     }
 
     private void DoInternalSubscription(string eventName)
@@ -133,7 +151,7 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
                 _persistentConnection.TryConnect();
             }
             _consumerChannels[eventName] = CreateConsumerChannel(eventName);
-            _consumerChannels[eventName].QueueBind($"{eventName}.{_serviceName}", eventName, eventName);
+            _consumerChannels[eventName].QueueBind(ResolveEndpointName(eventName), eventName, eventName);
         }
     }
 
@@ -174,7 +192,7 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         {
             var consumer = new AsyncEventingBasicConsumer(_consumerChannels[eventName]);
             consumer.Received += Consumer_Received;
-            _consumerChannels[eventName].BasicConsume($"{eventName}.{_serviceName}", false, consumer);
+            _consumerChannels[eventName].BasicConsume(ResolveEndpointName(eventName), false, consumer);
         }
         else
         {
@@ -218,7 +236,7 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         _logger.IntegrationLog(eventName, _serviceName, LogLevel.Debug, $"Creating consumer channel for event {eventName}");
         var channel = _persistentConnection.CreateChannel();
         channel.ExchangeDeclare(eventName, "topic");
-        channel.QueueDeclare($"{eventName}.{_serviceName}", true, false, false, null);
+        channel.QueueDeclare(ResolveEndpointName(eventName), true, false, false, null);
         channel.CallbackException += (_, ea) =>
         {
             _logger.IntegrationLog(eventName, _serviceName, LogLevel.Warning, ea.Exception, $"Recreating consumer channel for event {eventName}");

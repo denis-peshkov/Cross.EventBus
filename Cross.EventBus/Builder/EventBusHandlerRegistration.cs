@@ -5,7 +5,10 @@
 /// </summary>
 public sealed class EventBusHandlerRegistration
 {
-    public EventBusHandlerRegistration(Type eventType, Type handlerType, Func<IEventBus, Task> subscribeAsync)
+    public EventBusHandlerRegistration(
+        Type eventType,
+        Type handlerType,
+        Func<IEventBus, Task> subscribeAsync)
     {
         EventType = eventType ?? throw new ArgumentNullException(nameof(eventType));
         HandlerType = handlerType ?? throw new ArgumentNullException(nameof(handlerType));

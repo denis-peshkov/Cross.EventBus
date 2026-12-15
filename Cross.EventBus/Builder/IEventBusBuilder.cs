@@ -12,7 +12,10 @@ public interface IEventBusBuilder
     /// <summary>
     /// Registers <typeparamref name="THandler"/> in DI and schedules <c>SubscribeAsync</c> on host start.
     /// </summary>
-    IEventBusBuilder AddHandler<TEvent, THandler>()
+    /// <param name="endpointName">
+    /// Optional RabbitMQ queue / Azure Service Bus subscription name; omit to keep the provider default.
+    /// </param>
+    IEventBusBuilder AddHandler<TEvent, THandler>(string? endpointName = null)
         where TEvent : IntegrationEvent
         where THandler : class, IIntegrationEventHandler<TEvent>;
 }
