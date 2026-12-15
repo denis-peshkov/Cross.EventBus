@@ -8,11 +8,10 @@
 >
 > **Предыдущий план:** —
 >
-> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open C/H/M/L пустые.
-> (Working tree: batch consumers + README ConcurrencyLimit — ещё не в коммитах; учтено в «Закрыто».)
+> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H11 M8 L1.
 
 **CodeRabbit:**
-- не запускался.
+- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H11 M8 L1.
 
 **PR:** [#1](https://github.com/denis-peshkov/Cross.EventBus/pull/1) (`merge dev into master`).
 
@@ -24,13 +23,73 @@
 
 ## Высокий (логика / licensing / auth model)
 
+### H1. Batch ack before flush (Rabbit / ASB)
+⬜ Transport completes/acks the broker message when `EnqueueAsync` returns after buffering, before the batch is flushed/handled — at-least-once / loss risk on crash. Defer complete until the event’s batch flush succeeds (or document + compensate).
+
+### H2. EventBatchDispatcher shutdown / in-flight flushes
+⬜ Disposal must stop new enqueues and await all flushes (message-limit + timer), not only `_pending`; coordinate with `_concurrency`.
+
+### H3. Batch bucket key / GroupBy lifecycle
+⬜ Bucket key ignores distinct batch options for same handler+event; unbounded `GroupBy` keys can retain idle buckets; cancel registration can retain completed payloads — fix keying, reclaim idle buckets, dispose cancel regs.
+
+### H4. HeadersContext handler: UserId / isolation
+⬜ Missing/malformed `UserId` (and siblings) can throw after partial context restore; deliveries need isolated headers context (no bleed when CorrelationId empty).
+
+### H5. EventBusService singleton vs scoped enrichers/headers
+⬜ Singleton facade resolves enrichers / `IHeadersContextAccessor` from root — validate Cross.Headers lifetime; if scoped, resolve per publish scope.
+
+### H6. Azure Service Bus consume reliability
+⬜ Complete message on captured handler failure; register subscription before starting processor; `DeleteRuleAsync` only after last handler; `SubscribeDynamicAsync` must start a processor; dispose: drain processors before `Clear`; concurrent sender cache races; event-name / `IntegrationEvent` suffix alignment with subscription keys.
+
+### H7. RabbitMQ publish / consume reliability
+⬜ Production `throw-fake-exception` sentinel; `PublishAsync` success vs unroutable; health check must use app credentials; typed/batch `_endpointNames` + consume start races.
+
+### H8. IntegrationEventLog recovery / discovery
+⬜ Event-type discovery by `IntegrationEvent` suffix misses valid subclasses; `ResilientTransaction` replay after partial saves; `PublishingFailed` must be recoverable for retry.
+
+### H9. Subscriptions manager Clear / event key
+⬜ `Clear()` should clear `_eventTypes` if reuse is supported; `GetEventKey` by simple name can collide across namespaces.
+
+### H10. Packaged nuspec dependency groups
+⬜ Empty `config.nuspec` `<dependencies>` across Contract / EventBus / Rabbit / ASB / IEL — confirm pack path fills groups; fix if consumers miss `Cross.Headers` / Logging / EF refs.
+
+### H11. IntegrationLog size / IsEnabled
+⬜ Compute payload size only when log level enabled; harden serialization so failures do not break callers (`GetByteCount` / fallback).
+
 ---
 
 ## Средний (противоречия / баги контрактов)
 
+### M3. Retry policy context keys
+⬜ `EventBusRetryPolicies` logging should `TryGetValue` for event/handler keys so missing context cannot replace the handler exception.
+
+### M4. GetHandlersForEvent empty / snapshot
+⬜ Return empty sequence when missing; snapshot list so callers do not enumerate the live internal collection.
+
+### M5. PascalCase formatter internal casing
+⬜ After first uppercased char, append remainder unchanged (preserve mixed-case parts).
+
+### M6. KebabCase duplicate separators
+⬜ Do not append `-` when the last emitted character is already a separator.
+
+### M7. GenericTypeExtensions nested generics
+⬜ Guard backtick before `Remove` so nested types without `` ` `` do not throw.
+
+### M8. AddCrossEventBus IConfiguration lookup
+⬜ Prefer the last matching `IConfiguration` registration (override-friendly).
+
+### M9. ASB health-check control test
+⬜ Positive control: `UseAzureServiceBus` with health enabled registers `HealthCheckService`.
+
+### M10. ASB tests ProcessEventAsync naming / mocks
+⬜ Align invoked event name with subscription key; configure connection mocks so tests reach assertions.
+
 ---
 
 ## Низкий (техдолг / несогласованности)
+
+### L1. IntegrationEvent XML remarks language
+⬜ Translate public `IntegrationEvent` Russian remarks to English (align with batch options docs).
 
 ---
 
@@ -84,4 +143,8 @@
 
 ## Приоритет фиксов
 
-_(нет open C/H/M/L — product backlog → [`TO-DO.md`](TO-DO.md).)_
+1. **H1–H3** batch ack / shutdown / bucket lifecycle (новый batch path).
+2. **H6–H7** ASB / Rabbit consume-publish reliability.
+3. **H4–H5** headers + DI lifetime.
+4. **H8–H11**, затем **M3–M10**, **L1**.
+5. Product backlog вне дельты → [`TO-DO.md`](TO-DO.md).
