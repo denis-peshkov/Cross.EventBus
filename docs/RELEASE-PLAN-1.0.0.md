@@ -8,7 +8,7 @@
 >
 > **Предыдущий план:** —
 >
-> Дельта: `origin/master...HEAD` — **26** коммита · **235** файлов · **+18585 / −0**. Open C/H/M/L пустые.
+> Дельта: `origin/master...HEAD` — **29** коммита · **235** файлов · **+18637 / −0**. Open C/H/M/L пустые.
 
 **CodeRabbit:**
 - не запускался.
@@ -36,12 +36,15 @@
 ## Принято (осознанный trade-off)
 
 - Первый публикуемый SemVer `1.0.0` с «пустого» `master` (нет stable `v*` tags → baseline `0.0.0` для BREAKING/changelog).
-- Multi-package линия: `Contract` / facade / RabbitMQ / Azure Service Bus / IntegrationEventLog; sibling publish через async CI + local feed bootstrap.
+- Multi-package линия: `Contract` / facade / RabbitMQ / Azure Service Bus / IntegrationEventLog; sibling publish через async CI + local feed bootstrap; коридоры sibling `[0.0.0,1.0.0)` до первого publish.
 - Shared Cursor rules/skills (вкл. frontend) в .NET-репо — multi-repo consistency.
-- Product DX backlog (sagas / jobs / batch / …) живёт в [`TO-DO.md`](TO-DO.md), не в open C/H/M/L этого плана.
+- Product DX backlog (sagas / jobs / batch / topic formatter / …) живёт в [`TO-DO.md`](TO-DO.md), не в open C/H/M/L этого плана.
 - Formatter строит **consumer** endpoint (queue / subscription), не topic/exchange; `SubscriptionClientName` входит в имя consumer endpoint.
 - Kebab/Pascal: стиль кусков + configurable separator + optional prefix/suffix; явный `AddHandler(..., endpointName)` важнее formatter.
 - Azure Service Bus default subscription выровнен с Rabbit через `DefaultEndpointNameFormatter`.
+- Версия пакета только из CI (`-p:Version=`), без `<Version>` / `PackageId` / NuGet Description·Tags·Readme в csproj.
+- CA2007 = error в `.editorconfig`; в production — `.ConfigureAwait(false)` (кроме `Task.Yield`); тесты — CA2007 none.
+- `wrap_extends_list_style = chop_if_long` — base/interface list не рубить по умолчанию.
 
 ---
 
@@ -61,6 +64,9 @@
 | ✅ Repo / CI | branch-policy, backmerge, triage, issue/PR templates, CodeRabbit, GitVersion |
 | ✅ Docs | README, CONTRIBUTING, CHANGELOG, BREAKING, ENDPOINT-NAME-FORMATTER; icon |
 | ✅ Branding | `icon.png` / brand assets |
+| ✅ ConfigureAwait / CA2007 | production awaits + `await using …ConfigureAwait(false)`; `InvokeHandlersAsync`; NoWarn без CA2007 |
+| ✅ Csproj cleanup | убраны PackageId / Description / PackageReadme / Tags / hard-coded Version; Serilog из ASB; preview features = false |
+| ✅ EditorConfig extends wrap | `chop_always` → `chop_if_long` для base/interface list |
 
 ---
 
@@ -69,10 +75,10 @@
 - Приложение публикует/подписывается только через facade `Cross.EventBus` (`IEventBus`), не через provider types.
 - Default endpoint naming: `{EventName}.{SubscriptionClientName}`; optional per-handler override and `SetEndpointNameFormatter`.
 - Consumer breaking — только `docs/BREAKING.md` (пока нет published from→to; первый релиз).
+- Library async path соблюдает CA2007; topic/exchange naming — backlog (`TO-DO`).
 
 ---
 
 ## Приоритет фиксов
 
 _(нет open C/H/M/L — product backlog → [`TO-DO.md`](TO-DO.md).)_
-

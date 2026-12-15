@@ -14,15 +14,24 @@ Published versions: [GitHub Releases](https://github.com/denis-peshkov/Cross.Eve
 - Endpoint name formatter: `SetEndpointNameFormatter` with `DefaultEndpointNameFormatter`, `KebabCaseEndpointNameFormatter`, and `PascalCaseEndpointNameFormatter` (event + `SubscriptionClientName`, configurable separator / prefix / suffix).
 - Outbox path via IntegrationEventLog / EF integration.
 - Unit tests across Contract, facade, providers, and IntegrationEventLog.
+- Production awaits use `.ConfigureAwait(false)` (CA2007 enforced); handler dispatch extracted to `InvokeHandlersAsync`.
+
+### Changed
+
+- Package projects: no hard-coded `<Version>` / `PackageId` / NuGet Description·Tags·Readme; version comes from CI `-p:Version=`.
+- Azure Service Bus provider: drop unused direct `Serilog.AspNetCore` reference.
+- `.editorconfig`: `wrap_extends_list_style = chop_if_long` (do not always split base/interface lists).
 
 ### Documentation
 
 - README, `docs/CONTRIBUTING.md`, `docs/CHANGELOG.md`, `docs/BREAKING.md`, [`docs/ENDPOINT-NAME-FORMATTER.md`](ENDPOINT-NAME-FORMATTER.md); package icon in README.
+- Product backlog: topic/exchange name formatter noted in `docs/TO-DO.md` (not for 1.0.0).
 
 ### CI / packaging
 
 - GitVersion; multi-sync / multi-async pack workflows; `update-nuspec-action@v3`; breaking-gate, branch-policy, backmerge, triage.
 - Issue / PR templates, CodeRabbit, Cursor rules & release-plan skills.
+- Sibling package corridors `[0.0.0,1.0.0)` until first publish.
 
 ---
 
