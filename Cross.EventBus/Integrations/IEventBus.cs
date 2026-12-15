@@ -27,6 +27,15 @@ public interface IEventBus
         where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>;
 
     /// <summary>
+    /// Subscribes a batch handler that receives accumulated <typeparamref name="TIntegrationEvent"/> lists.
+    /// </summary>
+    Task SubscribeBatchAsync<TIntegrationEvent, TIntegrationEventHandler>(
+        IntegrationEventBatchOptions options,
+        string? endpointName = null)
+        where TIntegrationEvent : IntegrationEvent
+        where TIntegrationEventHandler : IIntegrationEventBatchHandler<TIntegrationEvent>;
+
+    /// <summary>
     /// Subscribes a dynamic handler to events identified by <paramref name="eventName"/> (routing key / subject),
     /// when the concrete CLR event type is not known at compile time.
     /// </summary>
@@ -52,4 +61,11 @@ public interface IEventBus
     Task UnsubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>()
         where TIntegrationEvent : IntegrationEvent
         where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>;
+
+    /// <summary>
+    /// Removes a batch subscription for <typeparamref name="TIntegrationEvent"/> / <typeparamref name="TIntegrationEventHandler"/>.
+    /// </summary>
+    Task UnsubscribeBatchAsync<TIntegrationEvent, TIntegrationEventHandler>()
+        where TIntegrationEvent : IntegrationEvent
+        where TIntegrationEventHandler : IIntegrationEventBatchHandler<TIntegrationEvent>;
 }

@@ -20,6 +20,8 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
 
     private readonly IEndpointNameFormatter _endpointNameFormatter;
 
+    private readonly IEventBatchDispatcher _batchDispatcher;
+
     private readonly AsyncRetryPolicy _retryPolicy;
 
     private const string EVENT_NAME_KEY = EventBusRetryPolicies.EventNameKey;
@@ -33,7 +35,8 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         IEventBusSubscriptionsManager subsManager,
         string serviceName = null,
         int retryCount = 1,
-        IEndpointNameFormatter endpointNameFormatter = null)
+        IEndpointNameFormatter endpointNameFormatter = null,
+        IEventBatchDispatcher batchDispatcher = null)
     {
         _persistentConnection = persistentConnection;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -42,6 +45,7 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         _serviceScopeFactory = iServiceScopeFactory;
         _retryCount = retryCount;
         _endpointNameFormatter = endpointNameFormatter ?? DefaultEndpointNameFormatter.Instance;
+        _batchDispatcher = batchDispatcher ?? new EventBatchDispatcher();
         _subsManager.OnEventRemoved += SubsManager_OnEventRemoved;
         _retryPolicy = EventBusRetryPolicies.CreateProcessRetryPolicy(_logger, _serviceName, _retryCount);
     }
@@ -141,6 +145,32 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         return Task.CompletedTask;
     }
 
+    public Task SubscribeBatchAsync<TIntegrationEvent, TIntegrationEventHandler>(
+        IntegrationEventBatchOptions options,
+        string? endpointName = null)
+        where TIntegrationEvent : IntegrationEvent
+        where TIntegrationEventHandler : IIntegrationEventBatchHandler<TIntegrationEvent>
+    {
+        var eventName = _subsManager.GetEventKey<TIntegrationEvent>();
+        var eventHandlerName = typeof(TIntegrationEventHandler).GetGenericTypeName();
+        if (!string.IsNullOrWhiteSpace(endpointName))
+        {
+            _endpointNames[eventName] = endpointName;
+        }
+
+        DoInternalSubscription(eventName);
+        _logger.IntegrationLog(
+            eventName,
+            _serviceName,
+            LogLevel.Debug,
+            "Subscribing batch handler {IntegrationEventHandler} to event {IntegrationEventType}",
+            eventHandlerName,
+            eventName);
+        _subsManager.AddBatchSubscription<TIntegrationEvent, TIntegrationEventHandler>(options);
+        StartBasicConsume(eventName);
+        return Task.CompletedTask;
+    }
+
     private string ResolveEndpointName(string eventName)
     {
         if (_endpointNames.TryGetValue(eventName, out var endpointName) && !string.IsNullOrWhiteSpace(endpointName))
@@ -174,6 +204,23 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         var eventHandlerName = typeof(TIntegrationEventHandler).GetGenericTypeName();
         _logger.IntegrationLog(eventName, _serviceName, LogLevel.Debug, "Unsubscribing from event {IntegrationEventType} with {IntegrationEventHandler}", eventName, eventHandlerName);
         _subsManager.RemoveSubscription<TIntegrationEvent, TIntegrationEventHandler>();
+        return Task.CompletedTask;
+    }
+
+    public Task UnsubscribeBatchAsync<TIntegrationEvent, TIntegrationEventHandler>()
+        where TIntegrationEvent : IntegrationEvent
+        where TIntegrationEventHandler : IIntegrationEventBatchHandler<TIntegrationEvent>
+    {
+        var eventName = _subsManager.GetEventKey<TIntegrationEvent>();
+        var eventHandlerName = typeof(TIntegrationEventHandler).GetGenericTypeName();
+        _logger.IntegrationLog(
+            eventName,
+            _serviceName,
+            LogLevel.Debug,
+            "Unsubscribing batch handler {IntegrationEventHandler} from event {IntegrationEventType}",
+            eventHandlerName,
+            eventName);
+        _subsManager.RemoveBatchSubscription<TIntegrationEvent, TIntegrationEventHandler>();
         return Task.CompletedTask;
     }
 
@@ -318,9 +365,22 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
                                 PropertyNameCaseInsensitive = true
                             });
 
-                        if (integrationEvent is IntegrationEvent ev)
+                        if (integrationEvent is not IntegrationEvent ev)
                         {
-                            ProcessEventHandlerBehaviours(serviceProvider, ev);
+                            return;
+                        }
+
+                        ProcessEventHandlerBehaviours(serviceProvider, ev);
+
+                        if (subscription.IsBatch)
+                        {
+                            await _batchDispatcher.EnqueueAsync(
+                                    ev,
+                                    subscription,
+                                    eventType,
+                                    _serviceScopeFactory)
+                                .ConfigureAwait(false);
+                            return;
                         }
 
                         var handlerInstance = serviceProvider.GetService(subscription.HandlerType);

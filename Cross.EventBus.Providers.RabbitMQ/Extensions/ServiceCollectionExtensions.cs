@@ -42,6 +42,7 @@ public static class ServiceCollectionExtensions
                     : 5;
                 var subscriptionName = configuration[EventBusConst.SUBSCRIPTION_CLIENT_NAME];
                 var endpointNameFormatter = sp.GetRequiredService<IEndpointNameFormatter>();
+                var batchDispatcher = sp.GetService<IEventBatchDispatcher>() ?? new EventBatchDispatcher();
 
                 return new RabbitMqEventBus(
                     rabbitMqPersistentConnection,
@@ -50,9 +51,11 @@ public static class ServiceCollectionExtensions
                     eventBusSubscriptionsManager,
                     subscriptionName,
                     retryCount,
-                    endpointNameFormatter);
+                    endpointNameFormatter,
+                    batchDispatcher);
             });
 
+        services.TryAddSingleton<IEventBatchDispatcher, EventBatchDispatcher>();
         services.TryAddSingleton<IEventBusSubscriptionsManager, InMemoryEventBusSubscriptionsManager>();
     }
 

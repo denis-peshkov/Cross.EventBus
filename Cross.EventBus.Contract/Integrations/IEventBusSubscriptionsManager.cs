@@ -10,9 +10,17 @@ public interface IEventBusSubscriptionsManager
         where TIntegrationEvent : IntegrationEvent
         where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>;
 
+    void AddBatchSubscription<TIntegrationEvent, TIntegrationEventHandler>(IntegrationEventBatchOptions options)
+        where TIntegrationEvent : IntegrationEvent
+        where TIntegrationEventHandler : IIntegrationEventBatchHandler<TIntegrationEvent>;
+
     void RemoveSubscription<TIntegrationEvent, TIntegrationEventHandler>()
         where TIntegrationEvent : IntegrationEvent
         where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>;
+
+    void RemoveBatchSubscription<TIntegrationEvent, TIntegrationEventHandler>()
+        where TIntegrationEvent : IntegrationEvent
+        where TIntegrationEventHandler : IIntegrationEventBatchHandler<TIntegrationEvent>;
 
     void AddDynamicSubscription<TIntegrationEventHandler>(string eventName)
         where TIntegrationEventHandler : IDynamicIntegrationEventHandler;

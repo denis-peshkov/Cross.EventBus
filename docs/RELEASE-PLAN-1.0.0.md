@@ -8,7 +8,8 @@
 >
 > **Предыдущий план:** —
 >
-> Дельта: `origin/master...HEAD` — **29** коммита · **235** файлов · **+18637 / −0**. Open C/H/M/L пустые.
+> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open C/H/M/L пустые.
+> (Working tree: batch consumers + README ConcurrencyLimit — ещё не в коммитах; учтено в «Закрыто».)
 
 **CodeRabbit:**
 - не запускался.
@@ -38,7 +39,7 @@
 - Первый публикуемый SemVer `1.0.0` с «пустого» `master` (нет stable `v*` tags → baseline `0.0.0` для BREAKING/changelog).
 - Multi-package линия: `Contract` / facade / RabbitMQ / Azure Service Bus / IntegrationEventLog; sibling publish через async CI + local feed bootstrap; коридоры sibling `[0.0.0,1.0.0)` до первого publish.
 - Shared Cursor rules/skills (вкл. frontend) в .NET-репо — multi-repo consistency.
-- Product DX backlog (sagas / jobs / batch / topic formatter / …) живёт в [`TO-DO.md`](TO-DO.md), не в open C/H/M/L этого плана.
+- Product DX backlog (sagas / jobs / topic formatter / multi-handler queue / …) живёт в [`TO-DO.md`](TO-DO.md), не в open C/H/M/L этого плана; batch consumers закрыты в этой дельте.
 - Formatter строит **consumer** endpoint (queue / subscription), не topic/exchange; `SubscriptionClientName` входит в имя consumer endpoint.
 - Kebab/Pascal: стиль кусков + configurable separator + optional prefix/suffix; явный `AddHandler(..., endpointName)` важнее formatter.
 - Azure Service Bus default subscription выровнен с Rabbit через `DefaultEndpointNameFormatter`.
@@ -62,11 +63,12 @@
 | ✅ Packaging | per-project `config.nuspec`; `update-nuspec-action@v3`; multi-sync / multi-async workflows |
 | ✅ Breaking gate | `breaking-gate.yml` + `docs/BREAKING.md` scaffold |
 | ✅ Repo / CI | branch-policy, backmerge, triage, issue/PR templates, CodeRabbit, GitVersion |
-| ✅ Docs | README, CONTRIBUTING, CHANGELOG, BREAKING, ENDPOINT-NAME-FORMATTER; icon |
+| ✅ Docs | README (вкл. batch + ConcurrencyLimit), CONTRIBUTING, CHANGELOG, BREAKING, ENDPOINT-NAME-FORMATTER; icon |
 | ✅ Branding | `icon.png` / brand assets |
 | ✅ ConfigureAwait / CA2007 | production awaits + `await using …ConfigureAwait(false)`; `InvokeHandlersAsync`; NoWarn без CA2007 |
 | ✅ Csproj cleanup | убраны PackageId / Description / PackageReadme / Tags / hard-coded Version; Serilog из ASB; preview features = false |
 | ✅ EditorConfig extends wrap | `chop_always` → `chop_if_long` для base/interface list |
+| ✅ Batch consumers | `IIntegrationEventBatchHandler<T>`, `AddBatchHandler` / `SubscribeBatchAsync`, `EventBatchDispatcher` (MessageLimit / TimeLimit / ConcurrencyLimit / GroupBy); Rabbit + ASB; README + unit tests (full / timeout / group-by) |
 
 ---
 
@@ -74,6 +76,7 @@
 
 - Приложение публикует/подписывается только через facade `Cross.EventBus` (`IEventBus`), не через provider types.
 - Default endpoint naming: `{EventName}.{SubscriptionClientName}`; optional per-handler override and `SetEndpointNameFormatter`.
+- Batch: один endpoint, in-process accumulate; одиночные `AddHandler` не ломаются.
 - Consumer breaking — только `docs/BREAKING.md` (пока нет published from→to; первый релиз).
 - Library async path соблюдает CA2007; topic/exchange naming — backlog (`TO-DO`).
 

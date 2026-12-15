@@ -15,6 +15,7 @@ Published versions: [GitHub Releases](https://github.com/denis-peshkov/Cross.Eve
 - Outbox path via IntegrationEventLog / EF integration.
 - Unit tests across Contract, facade, providers, and IntegrationEventLog.
 - Production awaits use `.ConfigureAwait(false)` (CA2007 enforced); handler dispatch extracted to `InvokeHandlersAsync`.
+- Batch consumers: `IIntegrationEventBatchHandler<T>`, `AddBatchHandler` / `SubscribeBatchAsync`, message/time/concurrency limits and optional group-by (`EventBatchDispatcher`).
 
 ### Changed
 
@@ -25,7 +26,8 @@ Published versions: [GitHub Releases](https://github.com/denis-peshkov/Cross.Eve
 ### Documentation
 
 - README, `docs/CONTRIBUTING.md`, `docs/CHANGELOG.md`, `docs/BREAKING.md`, [`docs/ENDPOINT-NAME-FORMATTER.md`](ENDPOINT-NAME-FORMATTER.md); package icon in README.
-- Product backlog: topic/exchange name formatter noted in `docs/TO-DO.md` (not for 1.0.0).
+- README: batch consumers (`AddBatchHandler`, MessageLimit / TimeLimit / ConcurrencyLimit / GroupBy).
+- Product backlog: topic/exchange name formatter and remaining DX items in `docs/TO-DO.md`.
 
 ### CI / packaging
 

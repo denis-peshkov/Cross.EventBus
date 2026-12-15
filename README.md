@@ -31,6 +31,10 @@ Main Features:
 
   One composition block selects the transport, optional outbox, and handlers. Handlers are added to DI and subscribed when the host starts (`EventBusSubscriptionHostedService`).
 
+* **Batch consumers**
+
+  `AddBatchHandler` + `IIntegrationEventBatchHandler<T>` — flush by message count or time limit (optional group-by).
+
 * **Transports**
 
   `UseRabbitMq` and `UseAzureServiceBus` register `IEventBusTransport` only. Health checks are on by default and can be named or disabled from the builder.
@@ -113,10 +117,24 @@ services.AddCrossEventBus(bus =>
 
     bus.AddHandler<OrderStartedIntegrationEvent, OrderStartedIntegrationEventHandler>("ordering.order-started"); // optional; wins over formatter
     bus.AddHandler<OrderPaidIntegrationEvent, OrderPaidIntegrationEventHandler>();
+
+    // Batch: accumulate N messages or wait timeout, then Handle(IReadOnlyList<T>)
+    // bus.AddBatchHandler<OrderLineAddedIntegrationEvent, OrderLineAddedBatchHandler>(
+    //     o =>
+    //     {
+    //         o.MessageLimit = 50;
+    //         o.TimeLimit = TimeSpan.FromSeconds(2);
+    //         o.ConcurrencyLimit = 2; // max parallel batch flushes for the same handler/group (default 1)
+    //     },
+    //     endpointName: "ordering.order-lines");
 });
 ```
 
 Optional endpoint name sets the RabbitMQ queue / Azure Service Bus subscription name and wins over `SetEndpointNameFormatter`. Without either, the default is `{EventName}.{SubscriptionClientName}`.
+
+### Batch consumers
+
+Implement `IIntegrationEventBatchHandler<TEvent>` and register with `AddBatchHandler`. Options: `MessageLimit`, `TimeLimit`, `ConcurrencyLimit` (parallel flushes per handler/group, default `1`), optional `GroupBy` (typed overload). Events accumulate in-process per handler/group; the transport still uses one endpoint. Single-message `AddHandler` subscriptions are unchanged.
 
 Publish through `IEventBus` (`Cross.EventBus.Integrations`). Tests can call `AddCrossEventBus(configuration, configure)` when configuration is not already a singleton on the collection.
 
@@ -162,11 +180,11 @@ Getting started and package roles are in this README. Behaviour is covered by `C
 - ~~Fluent `AddCrossEventBus` + `AddHandler` (subscribe on host start)~~
 - ~~Per-handler endpoint name~~
 - ~~Endpoint name formatter~~
-- Sagas / state machines
+- ~~Batch consumers~~
 - Job consumers
-- Batch consumers
 - Several handlers on one queue
 - Opt out of automatic subscribe
+- Sagas / state machines
 
 Details: [`docs/TO-DO.md`](docs/TO-DO.md).
 

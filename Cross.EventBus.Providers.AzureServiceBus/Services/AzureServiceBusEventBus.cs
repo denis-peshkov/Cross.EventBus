@@ -20,6 +20,8 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
 
     private readonly IEndpointNameFormatter _endpointNameFormatter;
 
+    private readonly IEventBatchDispatcher _batchDispatcher;
+
     private AsyncRetryPolicy _retryPolicy;
 
     private readonly AsyncRetryPolicy _publishRetryPolicy;
@@ -38,7 +40,8 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         IEventBusSubscriptionsManager subsManager,
         IServiceScopeFactory serviceScopeFactory,
         string subscriptionClientName,
-        IEndpointNameFormatter endpointNameFormatter = null)
+        IEndpointNameFormatter endpointNameFormatter = null,
+        IEventBatchDispatcher batchDispatcher = null)
     {
         _azureServiceBusPersistentConnection = azureServiceBusPersistentConnection;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -46,6 +49,7 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         _serviceScopeFactory = serviceScopeFactory;
         _subscriptionName = subscriptionClientName;
         _endpointNameFormatter = endpointNameFormatter ?? DefaultEndpointNameFormatter.Instance;
+        _batchDispatcher = batchDispatcher ?? new EventBatchDispatcher();
         _processors = new List<ServiceBusProcessor>();
         _senders = new Dictionary<string, ServiceBusSender>();
         _retryPolicy = EventBusRetryPolicies.CreateProcessRetryPolicy(_logger, _subscriptionName);
@@ -132,6 +136,55 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         _subsManager.AddSubscription<TIntegrationEvent, TIntegrationEventHandler>();
     }
 
+    public async Task SubscribeBatchAsync<TIntegrationEvent, TIntegrationEventHandler>(
+        IntegrationEventBatchOptions options,
+        string? endpointName = null)
+        where TIntegrationEvent : IntegrationEvent
+        where TIntegrationEventHandler : IIntegrationEventBatchHandler<TIntegrationEvent>
+    {
+        var eventName = typeof(TIntegrationEvent).Name.Replace(AzureServiceBusConst.INTEGRATION_EVENT_SUFFIX, "");
+        if (!string.IsNullOrWhiteSpace(endpointName))
+        {
+            _endpointNames[eventName] = endpointName;
+        }
+
+        var subscriptionName = ResolveEndpointName(eventName);
+
+        var containsKey = _subsManager.HasSubscriptionsForEvent<TIntegrationEvent>();
+        if (!containsKey)
+        {
+            await CreateTopicAndSubscriptionAsync(eventName, subscriptionName).ConfigureAwait(false);
+            await RegisterSubscriptionClientMessageHandlerAsync(eventName, subscriptionName).ConfigureAwait(false);
+            try
+            {
+                bool isSubExists = await _azureServiceBusPersistentConnection.AdministrationClient.SubscriptionExistsAsync(eventName, subscriptionName).ConfigureAwait(false);
+                if (isSubExists)
+                {
+                    await _azureServiceBusPersistentConnection.AdministrationClient.CreateRuleAsync(
+                            eventName,
+                            subscriptionName,
+                            new CreateRuleOptions
+                            {
+                                Filter = new CorrelationRuleFilter { Subject = eventName },
+                                Name = $"{eventName}.{subscriptionName}"
+                            })
+                        .ConfigureAwait(false);
+                }
+            }
+            catch (ServiceBusException)
+            {
+                _logger.LogWarning("The messaging entity {EventName} already exists", eventName);
+            }
+        }
+
+        _logger.LogInformation(
+            "Subscribing batch handler {EventHandler} to event {EventName}",
+            typeof(TIntegrationEventHandler).Name,
+            eventName);
+
+        _subsManager.AddBatchSubscription<TIntegrationEvent, TIntegrationEventHandler>(options);
+    }
+
     private string ResolveEndpointName(string eventName)
     {
         if (_endpointNames.TryGetValue(eventName, out var endpointName) && !string.IsNullOrWhiteSpace(endpointName))
@@ -171,6 +224,18 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
                 _logger.LogWarning("Error during subscription creation. Topic: {EventName}, Subcription: {SubscriptionName}, Reason: {Reason}", eventName, subscriptionName, ex.Reason);
             }
         }
+    }
+
+    public Task UnsubscribeBatchAsync<TIntegrationEvent, TIntegrationEventHandler>()
+        where TIntegrationEvent : IntegrationEvent
+        where TIntegrationEventHandler : IIntegrationEventBatchHandler<TIntegrationEvent>
+    {
+        _logger.LogInformation(
+            "Unsubscribing batch handler {EventHandler} from event {EventName}",
+            typeof(TIntegrationEventHandler).Name,
+            typeof(TIntegrationEvent).Name);
+        _subsManager.RemoveBatchSubscription<TIntegrationEvent, TIntegrationEventHandler>();
+        return Task.CompletedTask;
     }
 
     public async Task UnsubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>()
@@ -317,7 +382,7 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         foreach (var subscription in subscriptions)
         {
             context[HANDLER_TYPE_NAME] = subscription.HandlerType.Name;
-            await _retryPolicy.ExecuteAndCaptureAsync(
+                    await _retryPolicy.ExecuteAndCaptureAsync(
                     async (_) =>
                     {
                         if (subscription.IsDynamic)
@@ -332,14 +397,30 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
                             return;
                         }
 
+                        var eventType = _subsManager.GetEventTypeByName(eventName);
+                        var integrationEvent = JsonSerializer.Deserialize(message, eventType);
+                        if (integrationEvent is not IntegrationEvent ev)
+                        {
+                            return;
+                        }
+
+                        if (subscription.IsBatch)
+                        {
+                            await _batchDispatcher.EnqueueAsync(
+                                    ev,
+                                    subscription,
+                                    eventType,
+                                    _serviceScopeFactory)
+                                .ConfigureAwait(false);
+                            return;
+                        }
+
                         var handlerInstance = serviceProvider.GetService(subscription.HandlerType);
                         if (handlerInstance == null)
                         {
                             return;
                         }
 
-                        var eventType = _subsManager.GetEventTypeByName(eventName);
-                        var integrationEvent = JsonSerializer.Deserialize(message, eventType);
                         var concreteType = typeof(IIntegrationEventHandler<>).MakeGenericType(eventType);
                         var task = (Task)concreteType.GetMethod("Handle")?.Invoke(handlerInstance, new[] { integrationEvent });
                         if (task != null)

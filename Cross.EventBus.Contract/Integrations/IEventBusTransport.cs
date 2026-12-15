@@ -11,6 +11,12 @@ public interface IEventBusTransport
         where TIntegrationEvent : IntegrationEvent
         where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>;
 
+    Task SubscribeBatchAsync<TIntegrationEvent, TIntegrationEventHandler>(
+        IntegrationEventBatchOptions options,
+        string? endpointName = null)
+        where TIntegrationEvent : IntegrationEvent
+        where TIntegrationEventHandler : IIntegrationEventBatchHandler<TIntegrationEvent>;
+
     Task SubscribeDynamicAsync<TIntegrationEventHandler>(string eventName)
         where TIntegrationEventHandler : IDynamicIntegrationEventHandler;
 
@@ -20,4 +26,8 @@ public interface IEventBusTransport
     Task UnsubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>()
         where TIntegrationEvent : IntegrationEvent
         where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>;
+
+    Task UnsubscribeBatchAsync<TIntegrationEvent, TIntegrationEventHandler>()
+        where TIntegrationEvent : IntegrationEvent
+        where TIntegrationEventHandler : IIntegrationEventBatchHandler<TIntegrationEvent>;
 }

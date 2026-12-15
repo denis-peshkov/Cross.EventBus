@@ -23,7 +23,7 @@
 - Первый публикуемый SemVer `1.0.0` с «пустого» `master` (нет stable `v*` tags → baseline `0.0.0` для BREAKING/changelog).
 - Multi-package линия: `Contract` / facade / RabbitMQ / Azure Service Bus / IntegrationEventLog; sibling publish через async CI + local feed bootstrap.
 - Shared Cursor rules/skills (вкл. frontend) в .NET-репо — multi-repo consistency.
-- Product DX backlog (sagas / jobs / batch / …) живёт в этом файле, не в open C/H/M/L version plan.
+- Product DX backlog (sagas / jobs / topic formatter / multi-handler queue / …) живёт в этом файле, не в open C/H/M/L version plan; batch consumers закрыты в `RELEASE-PLAN-1.0.0`.
 
 ---
 
@@ -93,7 +93,7 @@ services.AddCrossEventBus(bus =>
 
 ---
 
-## [ ] Batch consumers
+## [x] Batch consumers
 
 **Зачем:** обработка пачкой для bulk/throughput — накопить N сообщений или подождать timeout, затем один вызов handler’а на пачку (меньше round-trip к БД/API).
 

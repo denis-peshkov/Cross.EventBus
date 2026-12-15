@@ -44,6 +44,13 @@ public class EventBusService : IEventBus
         where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>
         => _transport.SubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>(endpointName);
 
+    public Task SubscribeBatchAsync<TIntegrationEvent, TIntegrationEventHandler>(
+        IntegrationEventBatchOptions options,
+        string? endpointName = null)
+        where TIntegrationEvent : IntegrationEvent
+        where TIntegrationEventHandler : IIntegrationEventBatchHandler<TIntegrationEvent>
+        => _transport.SubscribeBatchAsync<TIntegrationEvent, TIntegrationEventHandler>(options, endpointName);
+
     public Task SubscribeDynamicAsync<TIntegrationEventHandler>(string eventName)
         where TIntegrationEventHandler : IDynamicIntegrationEventHandler
         => _transport.SubscribeDynamicAsync<TIntegrationEventHandler>(eventName);
@@ -56,6 +63,11 @@ public class EventBusService : IEventBus
         where TIntegrationEvent : IntegrationEvent
         where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>
         => _transport.UnsubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>();
+
+    public Task UnsubscribeBatchAsync<TIntegrationEvent, TIntegrationEventHandler>()
+        where TIntegrationEvent : IntegrationEvent
+        where TIntegrationEventHandler : IIntegrationEventBatchHandler<TIntegrationEvent>
+        => _transport.UnsubscribeBatchAsync<TIntegrationEvent, TIntegrationEventHandler>();
 
     protected void EnrichEvent(IntegrationEvent integrationEvent)
     {

@@ -30,6 +30,53 @@ internal sealed class EventBusBuilder : IEventBusBuilder
         return this;
     }
 
+    public IEventBusBuilder AddBatchHandler<TEvent, THandler>(
+        Action<IntegrationEventBatchOptions>? configure = null,
+        string? endpointName = null)
+        where TEvent : IntegrationEvent
+        where THandler : class, IIntegrationEventBatchHandler<TEvent>
+    {
+        var options = new IntegrationEventBatchOptions();
+        configure?.Invoke(options);
+        options.Validate();
+
+        Services.TryAddTransient<THandler>();
+        _registrations.Add(
+            new EventBusHandlerRegistration(
+                typeof(TEvent),
+                typeof(THandler),
+                bus => bus.SubscribeBatchAsync<TEvent, THandler>(options, endpointName)));
+
+        return this;
+    }
+
+    public IEventBusBuilder AddBatchHandler<TEvent, THandler>(
+        Action<IntegrationEventBatchOptions> configure,
+        Func<TEvent, string> groupBy,
+        string? endpointName = null)
+        where TEvent : IntegrationEvent
+        where THandler : class, IIntegrationEventBatchHandler<TEvent>
+    {
+        if (groupBy == null)
+        {
+            throw new ArgumentNullException(nameof(groupBy));
+        }
+
+        var options = new IntegrationEventBatchOptions();
+        configure?.Invoke(options);
+        options.GroupBy = ev => groupBy((TEvent)ev);
+        options.Validate();
+
+        Services.TryAddTransient<THandler>();
+        _registrations.Add(
+            new EventBusHandlerRegistration(
+                typeof(TEvent),
+                typeof(THandler),
+                bus => bus.SubscribeBatchAsync<TEvent, THandler>(options, endpointName)));
+
+        return this;
+    }
+
     public IEventBusBuilder SetEndpointNameFormatter(IEndpointNameFormatter formatter)
     {
         if (formatter == null)

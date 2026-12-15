@@ -42,6 +42,7 @@ public static class ServiceCollectionExtensions
         }
 
         services.TryAddSingleton<IEndpointNameFormatter, DefaultEndpointNameFormatter>();
+        services.TryAddSingleton<IEventBatchDispatcher, EventBatchDispatcher>();
 
         var builder = new EventBusBuilder(services, configuration);
         configure(builder);

@@ -15,6 +15,7 @@ global using System.Text;
 global using System.Text.Json;
 global using System.Threading.Tasks;
 global using Cross.DependencyInjection;
+global using Cross.EventBus.Batching;
 global using Cross.EventBus.Builder;
 global using Cross.EventBus.Contract.Extensions;
 global using Cross.EventBus.Contract.Formatters;

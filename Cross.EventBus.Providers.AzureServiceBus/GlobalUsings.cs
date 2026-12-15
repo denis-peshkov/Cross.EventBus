@@ -15,6 +15,7 @@ global using Cross.EventBus.Contract.Integrations;
 global using Cross.EventBus.Contract.Options;
 global using Cross.EventBus.Providers.AzureServiceBus.Options;
 global using Cross.DependencyInjection;
+global using Cross.EventBus.Batching;
 global using Microsoft.Extensions.Configuration;
 global using Microsoft.Extensions.DependencyInjection;
 global using Microsoft.Extensions.DependencyInjection.Extensions;

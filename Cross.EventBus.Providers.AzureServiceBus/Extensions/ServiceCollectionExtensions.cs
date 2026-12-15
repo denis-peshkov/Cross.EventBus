@@ -34,6 +34,7 @@ public static class ServiceCollectionExtensions
             var eventBusSubscriptionsManager = sp.GetRequiredService<IEventBusSubscriptionsManager>();
             var subscriptionName = configuration[EventBusConst.SUBSCRIPTION_CLIENT_NAME];
             var endpointNameFormatter = sp.GetRequiredService<IEndpointNameFormatter>();
+            var batchDispatcher = sp.GetService<IEventBatchDispatcher>() ?? new EventBatchDispatcher();
 
             return new AzureServiceBusEventBus(
                 azureServiceBusPersistentConnection,
@@ -41,9 +42,11 @@ public static class ServiceCollectionExtensions
                 eventBusSubscriptionsManager,
                 iServiceScopeFactory,
                 subscriptionName,
-                endpointNameFormatter);
+                endpointNameFormatter,
+                batchDispatcher);
         });
 
+        services.TryAddSingleton<IEventBatchDispatcher, EventBatchDispatcher>();
         services.TryAddSingleton<IEventBusSubscriptionsManager, InMemoryEventBusSubscriptionsManager>();
     }
 
