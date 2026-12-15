@@ -23,7 +23,7 @@
 - Первый публикуемый SemVer `1.0.0` с «пустого» `master` (нет stable `v*` tags → baseline `0.0.0` для BREAKING/changelog).
 - Multi-package линия: `Contract` / facade / RabbitMQ / Azure Service Bus / IntegrationEventLog; sibling publish через async CI + local feed bootstrap.
 - Shared Cursor rules/skills (вкл. frontend) в .NET-репо — multi-repo consistency.
-- Product DX backlog (sagas / jobs / topic formatter / multi-handler queue / …) живёт в этом файле, не в open C/H/M/L version plan; batch consumers закрыты в `RELEASE-PLAN-1.0.0`.
+- Product DX backlog (sagas / jobs / topic formatter / multi-handler queue / Amazon SQS · Kafka · In-Memory / …) живёт в этом файле, не в open C/H/M/L version plan; batch consumers закрыты в `RELEASE-PLAN-1.0.0`.
 
 ---
 
@@ -140,6 +140,53 @@ bus.AddHandler<OrderPaidIntegrationEvent, OrderPaidHandler>("ordering");
 **Критерий готовности:** дефолт без изменений; с formatter publish и subscribe сходятся на одно имя topic/exchange; consumer formatter по-прежнему только queue/subscription.
 
 **Не для 1.0.0** — backlog после consumer formatter / выравнивания event key.
+
+---
+
+## [ ] Amazon SQS (SNS+SQS) transport
+
+**Зачем:** publish/subscribe через AWS без Rabbit/ASB — SNS для fan-out, SQS как consumer endpoint (типичная связка SNS→SQS).
+
+**Ориентир MT:** Amazon SQS transport (SNS topics + SQS queues).
+
+**Делать:**
+- пакет `Cross.EventBus.Providers.AmazonSqs` (или аналог);
+- `UseAmazonSqs` / `UseAmazonSqs(o => …)` на `IEventBusBuilder`;
+- реализовать `IEventBusTransport` (publish + subscribe + endpoint name / formatter);
+- health check; README + тесты (unit + по возможности integration с LocalStack / emulator).
+
+**Критерий готовности:** host поднимается с `UseAmazonSqs`, publish/subscribe через facade работают; Rabbit/ASB не затронуты.
+
+---
+
+## [ ] Apache Kafka transport
+
+**Зачем:** брокеры на Kafka / Confluent / MSK — topics + consumer groups вместо queue/subscription модели Rabbit/ASB.
+
+**Ориентир MT:** Kafka rider / Confluent consumer.
+
+**Делать:**
+- пакет `Cross.EventBus.Providers.Kafka` (или аналог);
+- `UseKafka` / `UseKafka(o => …)` на `IEventBusBuilder`;
+- реализовать `IEventBusTransport` (produce + consume, mapping event → topic, consumer group ↔ endpoint);
+- README + тесты (unit + Testcontainers / embedded где уместно).
+
+**Критерий готовности:** host с `UseKafka` публикует и обрабатывает integration events через facade; имена topic/consumer group документированы относительно formatter’ов.
+
+---
+
+## [ ] In-Memory transport
+
+**Зачем:** тесты и single-process сценарии без брокера — быстрый publish → handler в том же процессе.
+
+**Ориентир MT:** InMemory transport / loopback.
+
+**Делать:**
+- пакет или модуль в Contract/facade (`UseInMemory`);
+- реализовать `IEventBusTransport` без сети (sync/async dispatch в том же process);
+- README + тесты (publish → handler, несколько handlers, batch если применимо).
+
+**Критерий готовности:** `AddCrossEventBus(bus => bus.UseInMemory())` проходит unit/integration без внешнего брокера; не путать scope с durable outbox.
 
 ---
 

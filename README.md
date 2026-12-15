@@ -185,6 +185,9 @@ Getting started and package roles are in this README. Behaviour is covered by `C
 - Several handlers on one queue
 - Opt out of automatic subscribe
 - Sagas / state machines
+- Amazon SQS (SNS+SQS) transport
+- Apache Kafka transport
+- In-Memory transport
 
 Details: [`docs/TO-DO.md`](docs/TO-DO.md).
 

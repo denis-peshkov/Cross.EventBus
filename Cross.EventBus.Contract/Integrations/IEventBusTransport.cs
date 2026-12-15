@@ -1,7 +1,7 @@
 ﻿namespace Cross.EventBus.Contract.Integrations;
 
 /// <summary>
-/// Broker transport (RabbitMQ / Azure Service Bus / In-Memory). Registered by provider modules; not used directly by applications.
+/// Broker transport (RabbitMQ / Azure Service Bus / Amazon SQS (SNS+SQS) / Apache Kafka / In-Memory). Registered by provider modules; not used directly by applications.
 /// </summary>
 public interface IEventBusTransport
 {
