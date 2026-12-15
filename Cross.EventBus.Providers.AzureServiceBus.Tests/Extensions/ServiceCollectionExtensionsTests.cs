@@ -13,11 +13,12 @@ public class ServiceCollectionExtensionsTests
         var services = new ServiceCollection();
         services.AddLogging();
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                [EventBusConst.EVENT_BUS_CONNECTION] = FakeConnectionString,
-                [EventBusConst.SUBSCRIPTION_CLIENT_NAME] = "test-subscription",
-            })
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    [EventBusConst.EVENT_BUS_CONNECTION] = FakeConnectionString,
+                    [EventBusConst.SUBSCRIPTION_CLIENT_NAME] = "test-subscription",
+                })
             .Build();
 
         var healthChecksBuilder = services.AddHealthChecks();
@@ -27,6 +28,7 @@ public class ServiceCollectionExtensionsTests
         provider.GetService<IEventBusTransport>().Should().NotBeNull();
         provider.GetService<IEventBus>().Should().BeNull();
         provider.GetService<IAzureServiceBusPersistentConnection>().Should().NotBeNull();
+        provider.GetService<IAzureServiceBusBroker>().Should().NotBeNull();
         provider.GetService<IEventBusSubscriptionsManager>().Should().NotBeNull();
     }
 
@@ -37,11 +39,12 @@ public class ServiceCollectionExtensionsTests
         var services = new ServiceCollection();
         services.AddLogging();
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                [EventBusConst.EVENT_BUS_CONNECTION] = FakeConnectionString,
-                [EventBusConst.SUBSCRIPTION_CLIENT_NAME] = "test-subscription",
-            })
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    [EventBusConst.EVENT_BUS_CONNECTION] = FakeConnectionString,
+                    [EventBusConst.SUBSCRIPTION_CLIENT_NAME] = "test-subscription",
+                })
             .Build();
 
         var healthChecksBuilder = services.AddHealthChecks();

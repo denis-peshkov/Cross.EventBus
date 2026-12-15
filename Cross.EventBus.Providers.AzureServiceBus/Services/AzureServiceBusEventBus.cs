@@ -2,7 +2,7 @@
 
 public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
 {
-    private readonly IAzureServiceBusPersistentConnection _azureServiceBusPersistentConnection;
+    private readonly IAzureServiceBusBroker _broker;
 
     private readonly ILogger<AzureServiceBusEventBus> _logger;
 
@@ -10,11 +10,9 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
 
     private readonly IServiceScopeFactory _serviceScopeFactory;
 
-    private readonly ConcurrentDictionary<string, ServiceBusSender> _senders;
-
     private readonly Dictionary<string, string> _endpointNames = new Dictionary<string, string>();
 
-    private readonly List<ServiceBusProcessor> _processors;
+    private readonly List<IAzureServiceBusMessageProcessor> _processors;
 
     private readonly string _subscriptionName;
 
@@ -35,7 +33,7 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
     private const string INTEGRATION_EVENT_KEY = EventBusRetryPolicies.IntegrationEventKey;
 
     public AzureServiceBusEventBus(
-        IAzureServiceBusPersistentConnection azureServiceBusPersistentConnection,
+        IAzureServiceBusBroker broker,
         ILogger<AzureServiceBusEventBus> logger,
         IEventBusSubscriptionsManager subsManager,
         IServiceScopeFactory serviceScopeFactory,
@@ -43,17 +41,38 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         IEndpointNameFormatter endpointNameFormatter = null,
         IEventBatchDispatcher batchDispatcher = null)
     {
-        _azureServiceBusPersistentConnection = azureServiceBusPersistentConnection;
+        _broker = broker ?? throw new ArgumentNullException(nameof(broker));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _subsManager = subsManager ?? new InMemoryEventBusSubscriptionsManager();
         _serviceScopeFactory = serviceScopeFactory;
         _subscriptionName = subscriptionClientName;
         _endpointNameFormatter = endpointNameFormatter ?? DefaultEndpointNameFormatter.Instance;
         _batchDispatcher = batchDispatcher ?? new EventBatchDispatcher();
-        _processors = new List<ServiceBusProcessor>();
-        _senders = new ConcurrentDictionary<string, ServiceBusSender>();
+        _processors = new List<IAzureServiceBusMessageProcessor>();
         _retryPolicy = EventBusRetryPolicies.CreateProcessRetryPolicy(_logger, _subscriptionName);
         _publishRetryPolicy = CreatePublishRetryPolicy(_logger);
+    }
+
+    /// <summary>
+    /// Convenience overload for callers that still hold <see cref="IAzureServiceBusPersistentConnection"/>.
+    /// </summary>
+    public AzureServiceBusEventBus(
+        IAzureServiceBusPersistentConnection azureServiceBusPersistentConnection,
+        ILogger<AzureServiceBusEventBus> logger,
+        IEventBusSubscriptionsManager subsManager,
+        IServiceScopeFactory serviceScopeFactory,
+        string subscriptionClientName,
+        IEndpointNameFormatter endpointNameFormatter = null,
+        IEventBatchDispatcher batchDispatcher = null)
+        : this(
+            new AzureServiceBusBroker(azureServiceBusPersistentConnection),
+            logger,
+            subsManager,
+            serviceScopeFactory,
+            subscriptionClientName,
+            endpointNameFormatter,
+            batchDispatcher)
+    {
     }
 
     public async Task PublishAsync(IntegrationEvent @event)
@@ -76,19 +95,9 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         };
 
         await _publishRetryPolicy.ExecuteAsync(
-            async (ctx) =>
-            {
-                var sender = _senders.AddOrUpdate(
-                    eventName,
-                    static (name, connection) => connection.TopicClient.CreateSender(name),
-                    static (name, existing, connection) => existing.IsClosed
-                        ? connection.TopicClient.CreateSender(name)
-                        : existing,
-                    _azureServiceBusPersistentConnection);
-
-                await sender.SendMessageAsync(message).ConfigureAwait(false);
-            },
-            context).ConfigureAwait(false);
+                async (_) => await _broker.SendAsync(eventName, message).ConfigureAwait(false),
+                context)
+            .ConfigureAwait(false);
     }
 
     public async Task SubscribeDynamicAsync<TIntegrationEventHandler>(string eventName)
@@ -192,23 +201,14 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
     {
         try
         {
-            var isSubExists = await _azureServiceBusPersistentConnection.AdministrationClient
-                .SubscriptionExistsAsync(eventName, subscriptionName)
-                .ConfigureAwait(false);
+            var isSubExists = await _broker.SubscriptionExistsAsync(eventName, subscriptionName).ConfigureAwait(false);
             if (!isSubExists)
             {
                 return;
             }
 
-            await _azureServiceBusPersistentConnection.AdministrationClient
-                .CreateRuleAsync(
-                    eventName,
-                    subscriptionName,
-                    new CreateRuleOptions
-                    {
-                        Filter = new CorrelationRuleFilter { Subject = eventName },
-                        Name = $"{eventName}.{subscriptionName}"
-                    })
+            await _broker
+                .CreateSubjectRuleAsync(eventName, subscriptionName, $"{eventName}.{subscriptionName}", eventName)
                 .ConfigureAwait(false);
         }
         catch (ServiceBusException)
@@ -219,12 +219,12 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
 
     private async Task CreateTopicAndSubscriptionAsync(string eventName, string subscriptionName)
     {
-        bool isTopicExists = await _azureServiceBusPersistentConnection.AdministrationClient.TopicExistsAsync(eventName).ConfigureAwait(false);
+        bool isTopicExists = await _broker.TopicExistsAsync(eventName).ConfigureAwait(false);
         if (!isTopicExists)
         {
             try
             {
-                await _azureServiceBusPersistentConnection.AdministrationClient.CreateTopicAsync(eventName).ConfigureAwait(false);
+                await _broker.CreateTopicAsync(eventName).ConfigureAwait(false);
             }
             catch (ServiceBusException ex)
             {
@@ -232,14 +232,14 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
             }
         }
 
-        bool isSubExists = await _azureServiceBusPersistentConnection.AdministrationClient.SubscriptionExistsAsync(eventName, subscriptionName).ConfigureAwait(false);
+        bool isSubExists = await _broker.SubscriptionExistsAsync(eventName, subscriptionName).ConfigureAwait(false);
         if (!isSubExists)
         {
-            var subOptions = new CreateSubscriptionOptions(eventName, subscriptionName);
-            var ruleOptions = new CreateRuleOptions($"{eventName}_{subscriptionName}", new FalseRuleFilter());
             try
             {
-                await _azureServiceBusPersistentConnection.AdministrationClient.CreateSubscriptionAsync(subOptions, ruleOptions).ConfigureAwait(false);
+                await _broker
+                    .CreateSubscriptionAsync(eventName, subscriptionName, $"{eventName}_{subscriptionName}")
+                    .ConfigureAwait(false);
             }
             catch (ServiceBusException ex)
             {
@@ -305,8 +305,7 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
 
         try
         {
-            await _azureServiceBusPersistentConnection
-                .AdministrationClient
+            await _broker
                 .DeleteRuleAsync(eventName, subscriptionName, $"{eventName}.{subscriptionName}")
                 .ConfigureAwait(false);
         }
@@ -320,24 +319,20 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
 
     private async Task RegisterSubscriptionClientMessageHandlerAsync(string topicName, string subscriptionName)
     {
-        var options = new ServiceBusProcessorOptions { MaxConcurrentCalls = 10, AutoCompleteMessages = false };
-        var processor = _azureServiceBusPersistentConnection.TopicClient.CreateProcessor(topicName, subscriptionName, options);
+        var processor = _broker.CreateProcessor(topicName, subscriptionName);
 
         processor.ProcessMessageAsync +=
-            async args =>
+            async message =>
             {
-                var eventName = args.Message.Subject;
-                var messageData = args.Message.Body.ToString();
-
                 // Complete only after handlers succeed; abandon on failure so the broker can redeliver
                 // (do not leave the lock to time out after Polly-captured handler failures).
-                if (await ProcessEventAsync(eventName, messageData).ConfigureAwait(false))
+                if (await ProcessEventAsync(message.Subject, message.Body).ConfigureAwait(false))
                 {
-                    await args.CompleteMessageAsync(args.Message).ConfigureAwait(false);
+                    await message.CompleteAsync().ConfigureAwait(false);
                 }
                 else
                 {
-                    await args.AbandonMessageAsync(args.Message).ConfigureAwait(false);
+                    await message.AbandonAsync().ConfigureAwait(false);
                 }
             };
 
@@ -365,7 +360,7 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         foreach (var processor in _processors)
         {
             await processor.StopProcessingAsync().ConfigureAwait(false);
-            await processor.CloseAsync().ConfigureAwait(false);
+            await processor.DisposeAsync().ConfigureAwait(false);
         }
 
         _processors.Clear();
@@ -373,12 +368,13 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         _disposed = true;
     }
 
-    private Task ErrorHandler(ProcessErrorEventArgs args)
+    private Task ErrorHandler(Exception exception, string errorSource)
     {
-        var ex = args.Exception;
-        var context = args.ErrorSource;
-
-        _logger.LogError(ex, "ERROR handling message: {ExceptionMessage} - Context: {@ExceptionContext}", ex.Message, context);
+        _logger.LogError(
+            exception,
+            "ERROR handling message: {ExceptionMessage} - Context: {@ExceptionContext}",
+            exception.Message,
+            errorSource);
 
         return Task.CompletedTask;
     }
@@ -437,7 +433,10 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
     private async Task InvokeHandlersAsync(IServiceProvider serviceProvider, string eventName, string message)
     {
         var subscriptions = _subsManager.GetHandlersForEvent(eventName);
-        var context = new Context { [EVENT_NAME_KEY] = eventName };
+        var context = new Context
+        {
+            [EVENT_NAME_KEY] = eventName
+        };
         foreach (var subscription in subscriptions)
         {
             context[HANDLER_TYPE_NAME] = subscription.HandlerType.Name;
@@ -482,7 +481,13 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
                         }
 
                         var concreteType = typeof(IIntegrationEventHandler<>).MakeGenericType(eventType);
-                        var task = (Task)concreteType.GetMethod("Handle")?.Invoke(handlerInstance, new[] { integrationEvent });
+                        var task = (Task)concreteType.GetMethod("Handle")
+                            ?.Invoke(
+                                handlerInstance,
+                                new[]
+                                {
+                                    integrationEvent
+                                });
                         if (task != null)
                         {
                             await task.ConfigureAwait(false);

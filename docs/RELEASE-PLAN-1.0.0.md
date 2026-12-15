@@ -8,10 +8,10 @@
 >
 > **Предыдущий план:** —
 >
-> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H6 M7 L0.
+> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H6 M6 L0.
 
 **CodeRabbit:**
-- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H6 M7 L0.
+- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H6 M6 L0.
 
 **PR:** [#1](https://github.com/denis-peshkov/Cross.EventBus/pull/1) (`merge dev into master`).
 
@@ -63,9 +63,6 @@
 ### M9. ASB health-check control test
 ⬜ Positive control: `UseAzureServiceBus` with health enabled registers `HealthCheckService`.
 
-### M10. ASB tests ProcessEventAsync naming / mocks
-⬜ Configure connection mocks so Subscribe/Publish tests reach assertions (naming aligned with Rabbit in H6.7).
-
 ---
 
 ## Низкий (техдолг / несогласованности)
@@ -93,6 +90,7 @@
 
 | # | Суть |
 |---|---|
+| ✅ #M10 ASB broker test seam | `IAzureServiceBusBroker` + processor façade; Publish/Subscribe unit tests assert Send/topology/StartProcessing (full type.Name) |
 | ✅ #M6 KebabCase duplicate separators | Do not append `-` on uppercase when the last emitted char is already a separator |
 | ✅ #L1 IntegrationEvent XML remarks | Public `IntegrationEvent` remarks translated to English (`summary` + past-tense / cross-service side effects) |
 | ✅ ASB event naming = Rabbit (H6.7) | Topic/Subject/subscription key = `type.Name` / `GetEventKey`; removed `IntegrationEvent` strip/append; dropped `AzureServiceBusConst` |

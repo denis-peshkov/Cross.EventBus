@@ -28,7 +28,7 @@ public static class ServiceCollectionExtensions
 
         services.TryAddSingleton<IEventBusTransport>(sp =>
         {
-            var azureServiceBusPersistentConnection = sp.GetRequiredService<IAzureServiceBusPersistentConnection>();
+            var broker = sp.GetRequiredService<IAzureServiceBusBroker>();
             var iServiceScopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
             var logger = sp.GetRequiredService<ILogger<AzureServiceBusEventBus>>();
             var eventBusSubscriptionsManager = sp.GetRequiredService<IEventBusSubscriptionsManager>();
@@ -37,7 +37,7 @@ public static class ServiceCollectionExtensions
             var batchDispatcher = sp.GetService<IEventBatchDispatcher>() ?? new EventBatchDispatcher();
 
             return new AzureServiceBusEventBus(
-                azureServiceBusPersistentConnection,
+                broker,
                 logger,
                 eventBusSubscriptionsManager,
                 iServiceScopeFactory,
@@ -50,7 +50,8 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IEventBusSubscriptionsManager, InMemoryEventBusSubscriptionsManager>();
     }
 
-    private static void AddAzureServiceBus(this IServiceCollection services, IConfiguration configuration) =>
+    private static void AddAzureServiceBus(this IServiceCollection services, IConfiguration configuration)
+    {
         services.TryAddSingleton<IAzureServiceBusPersistentConnection>(_ =>
         {
             var serviceBusConnectionString = configuration[EventBusConst.EVENT_BUS_CONNECTION];
@@ -58,10 +59,16 @@ public static class ServiceCollectionExtensions
             return new AzureServiceBusPersistentConnection(serviceBusConnectionString);
         });
 
-    private static void AddCustomHealthCheck(this IHealthChecksBuilder hcBuilder, IConfiguration configuration, string name) =>
-        hcBuilder.AddAzureServiceBusTopic(
+        services.TryAddSingleton<IAzureServiceBusBroker, AzureServiceBusBroker>();
+    }
+
+    private static void AddCustomHealthCheck(this IHealthChecksBuilder hcBuilder, IConfiguration configuration, string name)
+        => hcBuilder.AddAzureServiceBusTopic(
             connectionString: configuration[EventBusConst.EVENT_BUS_CONNECTION] ?? throw new InvalidOperationException("Не удалось получить строку подключения к брокеру сообщений."),
             topicName: "healthcheck",
             name: name + "-azureservicebus-check",
-            tags: new[] { "azureservicebus" });
+            tags: new[]
+            {
+                "azureservicebus"
+            });
 }

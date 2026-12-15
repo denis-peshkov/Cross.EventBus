@@ -3,7 +3,8 @@
 [TestFixture]
 public class AzureServiceBusEventBusTests
 {
-    private Mock<IAzureServiceBusPersistentConnection> _connection = null!;
+    private Mock<IAzureServiceBusBroker> _broker = null!;
+    private Mock<IAzureServiceBusMessageProcessor> _processor = null!;
     private Mock<ILogger<AzureServiceBusEventBus>> _logger = null!;
     private InMemoryEventBusSubscriptionsManager _subsManager = null!;
     private ServiceProvider _provider = null!;
@@ -13,11 +14,30 @@ public class AzureServiceBusEventBusTests
     [SetUp]
     public void SetUp()
     {
-        _connection = new Mock<IAzureServiceBusPersistentConnection>();
+        _broker = new Mock<IAzureServiceBusBroker>();
+        _processor = new Mock<IAzureServiceBusMessageProcessor>();
         _logger = new Mock<ILogger<AzureServiceBusEventBus>>();
         _logger.Setup(x => x.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
         _subsManager = new InMemoryEventBusSubscriptionsManager();
         _handler = new TestHandler();
+
+        _broker.Setup(x => x.TopicExistsAsync(It.IsAny<string>())).ReturnsAsync(false);
+        _broker.Setup(x => x.CreateTopicAsync(It.IsAny<string>())).Returns(Task.CompletedTask);
+        // Create path sees missing subscription; EnsureSubjectRule then sees it after create.
+        _broker.SetupSequence(x => x.SubscriptionExistsAsync(It.IsAny<string>(), It.IsAny<string>()))
+            .ReturnsAsync(false)
+            .ReturnsAsync(true);
+        _broker.Setup(x => x.CreateSubscriptionAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            .Returns(Task.CompletedTask);
+        _broker.Setup(x => x.CreateSubjectRuleAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            .Returns(Task.CompletedTask);
+        _broker.Setup(x => x.DeleteRuleAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            .Returns(Task.CompletedTask);
+        _broker.Setup(x => x.SendAsync(It.IsAny<string>(), It.IsAny<ServiceBusMessage>())).Returns(Task.CompletedTask);
+        _broker.Setup(x => x.CreateProcessor(It.IsAny<string>(), It.IsAny<string>())).Returns(_processor.Object);
+        _processor.Setup(x => x.StartProcessingAsync()).Returns(Task.CompletedTask);
+        _processor.Setup(x => x.StopProcessingAsync()).Returns(Task.CompletedTask);
+        _processor.Setup(x => x.DisposeAsync()).Returns(ValueTask.CompletedTask);
 
         var services = new ServiceCollection();
         services.AddSingleton(_handler);
@@ -25,7 +45,7 @@ public class AzureServiceBusEventBusTests
         _provider = services.BuildServiceProvider();
 
         _bus = new AzureServiceBusEventBus(
-            _connection.Object,
+            _broker.Object,
             _logger.Object,
             _subsManager,
             _provider.GetRequiredService<IServiceScopeFactory>(),
@@ -41,13 +61,62 @@ public class AzureServiceBusEventBusTests
 
     [Test]
     [Category(TestCategory.UNIT)]
-    public async Task SubscribeDynamicAsync_ShouldAddDynamicSubscription()
+    public async Task PublishAsync_ShouldSendWithFullTypeNameSubject()
     {
-        // Existing handler owns topic/processor for this event — skip AdminClient (unset in fixture).
-        _subsManager.AddSubscription<TestIntegrationEvent, TestHandler>();
+        var integrationEvent = new TestIntegrationEvent();
+
+        await _bus.PublishAsync(integrationEvent);
+
+        _broker.Verify(
+            x => x.SendAsync(
+                nameof(TestIntegrationEvent),
+                It.Is<ServiceBusMessage>(m => m.Subject == nameof(TestIntegrationEvent))),
+            Times.Once);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task SubscribeAsync_ShouldEnsureTopologyAndStartProcessor()
+    {
+        await _bus.SubscribeAsync<TestIntegrationEvent, TestHandler>();
+
+        var eventName = nameof(TestIntegrationEvent);
+        var subscriptionName = $"{eventName}.orders";
+
+        _broker.Verify(x => x.CreateTopicAsync(eventName), Times.Once);
+        _broker.Verify(x => x.CreateSubscriptionAsync(eventName, subscriptionName, $"{eventName}_{subscriptionName}"), Times.Once);
+        _broker.Verify(x => x.CreateSubjectRuleAsync(eventName, subscriptionName, $"{eventName}.{subscriptionName}", eventName), Times.Once);
+        _broker.Verify(x => x.CreateProcessor(eventName, subscriptionName), Times.Once);
+        _processor.Verify(x => x.StartProcessingAsync(), Times.Once);
+        _subsManager.HasSubscriptionsForEvent<TestIntegrationEvent>().Should().BeTrue();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task SubscribeDynamicAsync_ShouldEnsureTopologyAndStartProcessor()
+    {
+        await _bus.SubscribeDynamicAsync<TestDynamicHandler>(nameof(TestIntegrationEvent));
+
+        var eventName = nameof(TestIntegrationEvent);
+        var subscriptionName = $"{eventName}.orders";
+
+        _broker.Verify(x => x.CreateTopicAsync(eventName), Times.Once);
+        _broker.Verify(x => x.CreateProcessor(eventName, subscriptionName), Times.Once);
+        _processor.Verify(x => x.StartProcessingAsync(), Times.Once);
+        _subsManager.HasSubscriptionsForEvent(eventName).Should().BeTrue();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task SubscribeDynamicAsync_ShouldAddDynamicSubscription_WhenAlreadySubscribed()
+    {
+        await _bus.SubscribeAsync<TestIntegrationEvent, TestHandler>();
+        _broker.Invocations.Clear();
+        _processor.Invocations.Clear();
 
         await _bus.SubscribeDynamicAsync<TestDynamicHandler>(nameof(TestIntegrationEvent));
 
+        _broker.Verify(x => x.CreateProcessor(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         _subsManager.GetHandlersForEvent(nameof(TestIntegrationEvent))
             .Should()
             .Contain(s => s.HandlerType == typeof(TestDynamicHandler));
@@ -57,9 +126,8 @@ public class AzureServiceBusEventBusTests
     [Category(TestCategory.UNIT)]
     public async Task UnsubscribeDynamicAsync_ShouldRemoveDynamicSubscription()
     {
-        // Keep a typed handler so DeleteRuleAsync is skipped (AdministrationClient is unset in this fixture).
-        _subsManager.AddSubscription<TestIntegrationEvent, TestHandler>();
-        _subsManager.AddDynamicSubscription<TestDynamicHandler>(nameof(TestIntegrationEvent));
+        await _bus.SubscribeAsync<TestIntegrationEvent, TestHandler>();
+        await _bus.SubscribeDynamicAsync<TestDynamicHandler>(nameof(TestIntegrationEvent));
 
         await _bus.UnsubscribeDynamicAsync<TestDynamicHandler>(nameof(TestIntegrationEvent));
 
@@ -67,6 +135,23 @@ public class AzureServiceBusEventBusTests
             .Should()
             .NotContain(s => s.HandlerType == typeof(TestDynamicHandler));
         _subsManager.HasSubscriptionsForEvent(nameof(TestIntegrationEvent)).Should().BeTrue();
+        _broker.Verify(
+            x => x.DeleteRuleAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()),
+            Times.Never);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task UnsubscribeAsync_ShouldDeleteRule_WhenLastHandlerRemoved()
+    {
+        await _bus.SubscribeAsync<TestIntegrationEvent, TestHandler>();
+
+        await _bus.UnsubscribeAsync<TestIntegrationEvent, TestHandler>();
+
+        var eventName = nameof(TestIntegrationEvent);
+        var subscriptionName = $"{eventName}.orders";
+        _broker.Verify(x => x.DeleteRuleAsync(eventName, subscriptionName, $"{eventName}.{subscriptionName}"), Times.Once);
+        _subsManager.HasSubscriptionsForEvent<TestIntegrationEvent>().Should().BeFalse();
     }
 
     [Test]
@@ -115,7 +200,7 @@ public class AzureServiceBusEventBusTests
         await using var provider = services.BuildServiceProvider();
 
         var bus = new AzureServiceBusEventBus(
-            _connection.Object,
+            _broker.Object,
             _logger.Object,
             _subsManager,
             provider.GetRequiredService<IServiceScopeFactory>(),
@@ -150,12 +235,14 @@ public class AzureServiceBusEventBusTests
         _subsManager.AddBatchSubscription<TestIntegrationEvent, RecordingBatchHandler>(
             new IntegrationEventBatchOptions { MessageLimit = 1, TimeLimit = TimeSpan.FromSeconds(1) });
 
-        // Keep a typed handler so DeleteRuleAsync is skipped (AdministrationClient is unset in this fixture).
         _subsManager.AddSubscription<TestIntegrationEvent, TestHandler>();
 
         await _bus.UnsubscribeBatchAsync<TestIntegrationEvent, RecordingBatchHandler>();
 
         _subsManager.HasSubscriptionsForEvent<TestIntegrationEvent>().Should().BeTrue();
+        _broker.Verify(
+            x => x.DeleteRuleAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()),
+            Times.Never);
     }
 
     [Test]
@@ -165,13 +252,15 @@ public class AzureServiceBusEventBusTests
         _subsManager.AddSubscription<TestIntegrationEvent, TestHandler>();
         _subsManager.AddSubscription<TestIntegrationEvent, SecondHandler>();
 
-        // Would NRE on AdministrationClient if DeleteRuleAsync ran while handlers remain.
         await _bus.UnsubscribeAsync<TestIntegrationEvent, TestHandler>();
 
         _subsManager.HasSubscriptionsForEvent<TestIntegrationEvent>().Should().BeTrue();
         _subsManager.GetHandlersForEvent<TestIntegrationEvent>()
             .Should()
             .ContainSingle(s => s.HandlerType == typeof(SecondHandler));
+        _broker.Verify(
+            x => x.DeleteRuleAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()),
+            Times.Never);
     }
 
     [Test]
@@ -185,7 +274,7 @@ public class AzureServiceBusEventBusTests
 
         var dispatcher = new EventBatchDispatcher();
         var bus = new AzureServiceBusEventBus(
-            _connection.Object,
+            _broker.Object,
             _logger.Object,
             _subsManager,
             provider.GetRequiredService<IServiceScopeFactory>(),
@@ -209,58 +298,13 @@ public class AzureServiceBusEventBusTests
 
     [Test]
     [Category(TestCategory.UNIT)]
-    public async Task ErrorHandler_ShouldLogAndComplete()
+    public async Task ErrorHandler_ShouldLog()
     {
         var method = typeof(AzureServiceBusEventBus).GetMethod(
             "ErrorHandler",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-        var ctor = typeof(ProcessErrorEventArgs).GetConstructors()
-            .OrderByDescending(c => c.GetParameters().Length)
-            .FirstOrDefault();
-        if (ctor == null)
-        {
-            Assert.Ignore("ProcessErrorEventArgs has no public constructors");
-        }
 
-        var parameters = ctor.GetParameters();
-        var values = new object?[parameters.Length];
-        for (var i = 0; i < parameters.Length; i++)
-        {
-            var t = parameters[i].ParameterType;
-            if (t == typeof(Exception))
-            {
-                values[i] = new InvalidOperationException("err");
-            }
-            else if (t.IsEnum)
-            {
-                values[i] = Enum.GetValues(t).GetValue(0);
-            }
-            else if (t == typeof(string))
-            {
-                values[i] = "entity";
-            }
-            else if (t == typeof(CancellationToken))
-            {
-                values[i] = CancellationToken.None;
-            }
-            else
-            {
-                values[i] = t.IsValueType ? Activator.CreateInstance(t) : null;
-            }
-        }
-
-        ProcessErrorEventArgs args;
-        try
-        {
-            args = (ProcessErrorEventArgs)ctor.Invoke(values);
-        }
-        catch
-        {
-            Assert.Ignore("ProcessErrorEventArgs cannot be constructed in this SDK version");
-            return;
-        }
-
-        var task = (Task)method!.Invoke(_bus, new object[] { args })!;
+        var task = (Task)method!.Invoke(_bus, new object[] { new InvalidOperationException("err"), "ProcessMessage" })!;
         await task;
     }
 
@@ -316,3 +360,4 @@ public class AzureServiceBusEventBusTests
         public Task Handle(TestIntegrationEvent ev) => Task.CompletedTask;
     }
 }
+
