@@ -125,6 +125,26 @@ bus.AddHandler<OrderPaidIntegrationEvent, OrderPaidHandler>("ordering");
 
 ---
 
+## [ ] Formatter имени topic / exchange
+
+**Зачем:** сейчас topic/exchange = сырой `eventName` (тип события). Consumer endpoint уже именуется через `IEndpointNameFormatter`; для брокера иногда нужна та же конвенция на **канале** (kebab, prefix окружения/контекста, короткие имена без `IntegrationEvent`).
+
+**Важно:** это **общий контракт** publisher ↔ все subscribers — один и тот же formatter (или явный override) у всех сторон, иначе тишина на шине. Не путать с consumer formatter (локальное имя queue/subscription).
+
+**Ориентир MT:** `IEntityNameFormatter` / message entity name.
+
+**Делать:**
+- `ITopicNameFormatter` (или entity-name) + `SetTopicNameFormatter` на builder;
+- применять **симметрично** на publish и subscribe (Rabbit exchange + ASB topic);
+- выровнять `GetEventKey` / суффикс `IntegrationEvent` между Rabbit и ASB до или вместе с formatter;
+- README + тесты (default = нынешнее поведение; kebab/prefix; mismatch publisher/consumer документирован).
+
+**Критерий готовности:** дефолт без изменений; с formatter publish и subscribe сходятся на одно имя topic/exchange; consumer formatter по-прежнему только queue/subscription.
+
+**Не для 1.0.0** — backlog после consumer formatter / выравнивания event key.
+
+---
+
 ## [ ] Режим «не создавать авто-endpoint» (opt-in / advanced)
 
 **Зачем:** исключить handler из автоподписки при старте, когда endpoint настраивается вручную или слушать из этого процесса не нужно. В MT: `ExcludeFromConfigureEndpoints()`.
