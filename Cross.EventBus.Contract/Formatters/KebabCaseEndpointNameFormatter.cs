@@ -50,7 +50,8 @@ public sealed class KebabCaseEndpointNameFormatter : IEndpointNameFormatter
             var character = value[i];
             if (char.IsUpper(character))
             {
-                if (i > 0)
+                // Skip extra '-' when the previous char already emitted a separator (_/./space).
+                if (i > 0 && builder[builder.Length - 1] != '-')
                 {
                     builder.Append('-');
                 }

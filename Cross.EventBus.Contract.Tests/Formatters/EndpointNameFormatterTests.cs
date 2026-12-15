@@ -79,10 +79,9 @@ public class EndpointNameFormatterTests
     [Category(TestCategory.UNIT)]
     public void KebabCase_ShouldReplaceUnderscoreDotAndSpaceWithHyphen()
     {
-        // Current formatter emits a hyphen per separator char (no collapse of runs).
         new KebabCaseEndpointNameFormatter()
             .Format("Order_Started.Event Name", "api")
-            .Should().Be("order--started--event--name.api");
+            .Should().Be("order-started-event-name.api");
     }
 
     [Test]
