@@ -63,4 +63,19 @@ public class HeadersContextEventHandlerBehaviorTests
         _headersMock.VerifySet(x => x.UserAccessToken = "access-token");
         _headersMock.VerifySet(x => x.UserAgentKind = UserAgentKindEnum.MobileBrowser);
     }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void Handle_ShouldThrow_WhenUserIdIsMalformed()
+    {
+        var correlationId = Guid.NewGuid();
+        var integrationEvent = new TestQueueIntegrationEvent();
+        integrationEvent.Metadata[nameof(IHeadersContextAccessor.CorrelationId)] = correlationId.ToString();
+        integrationEvent.Metadata[nameof(IHeadersContextAccessor.UserId)] = "not-a-guid";
+
+        Action act = () => _behavior.Handle(integrationEvent);
+
+        act.Should().Throw<FormatException>();
+        _headersMock.VerifySet(x => x.CorrelationId = correlationId);
+    }
 }

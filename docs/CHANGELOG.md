@@ -39,4 +39,4 @@ Published versions: [GitHub Releases](https://github.com/denis-peshkov/Cross.Eve
 ---
 
 ## Unreleased
-
+

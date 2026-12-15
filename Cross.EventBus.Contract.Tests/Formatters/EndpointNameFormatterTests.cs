@@ -121,4 +121,4 @@ public class EndpointNameFormatterTests
             .Should().Be("AB");
     }
 }
-
+

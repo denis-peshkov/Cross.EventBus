@@ -12,4 +12,4 @@ Breaking-change details live **only** in this file. [`Cross.EventBus/config.nusp
 ---
 
 _(No versioned breaking sections yet — first public release is `1.0.0`.)_
-
+

@@ -454,4 +454,4 @@ public sealed class EventBatchDispatcher : IEventBatchDispatcher, IAsyncDisposab
         }
     }
 }
-
+

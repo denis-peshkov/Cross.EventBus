@@ -8,10 +8,10 @@
 >
 > **Предыдущий план:** —
 >
-> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H8 M8 L1.
+> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H7 M8 L1.
 
 **CodeRabbit:**
-- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H8 M8 L1.
+- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H7 M8 L1.
 
 **PR:** [#1](https://github.com/denis-peshkov/Cross.EventBus/pull/1) (`merge dev into master`).
 
@@ -22,9 +22,6 @@
 ---
 
 ## Высокий (логика / licensing / auth model)
-
-### H4. HeadersContext handler: UserId / isolation
-⬜ Missing/malformed `UserId` (and siblings) can throw after partial context restore; deliveries need isolated headers context (no bleed when CorrelationId empty).
 
 ### H5. EventBusService singleton vs scoped enrichers/headers
 ⬜ Singleton facade resolves enrichers / `IHeadersContextAccessor` from root — validate Cross.Headers lifetime; if scoped, resolve per publish scope.
@@ -104,6 +101,7 @@
 
 | # | Суть |
 |---|---|
+| ✅ #H4 HeadersContext Parse on bad metadata | dismissed: Parse throw on malformed UserId/SystemId is intentional; silent default worse; behavior try/catch logs and continues |
 | ✅ #H3 Batch bucket / GroupBy lifecycle | Idle buckets reclaimed after flush; cancellation registrations disposed on complete; key stays handler\|event\|group (options not in key — see Принято) |
 | ✅ #H2 EventBatchDispatcher shutdown | Dispose awaits in-flight flushes (message-limit + timer), not only leftover `_pending`; `_concurrency` disposed after drain; new enqueue rejected |
 | ✅ #H1 Batch ack before flush | Rabbit ack only after successful process (batch awaits flush); nack+requeue on failure; ASB complete only when `ProcessEventAsync` returns true; Polly failures rethrown |
@@ -139,6 +137,6 @@
 ## Приоритет фиксов
 
 1. **H6–H7** ASB / Rabbit consume-publish reliability.
-2. **H4–H5** headers + DI lifetime.
+2. **H5** EventBusService / headers DI lifetime.
 3. **H8–H11**, затем **M3–M10**, **L1**.
 4. Product backlog вне дельты → [`TO-DO.md`](TO-DO.md).
