@@ -27,7 +27,7 @@
 ⬜ Singleton facade resolves enrichers / `IHeadersContextAccessor` from root — validate Cross.Headers lifetime; if scoped, resolve per publish scope.
 
 ### H6. Azure Service Bus consume reliability
-⬜ Complete message on captured handler failure; register subscription before starting processor; `DeleteRuleAsync` only after last handler; `SubscribeDynamicAsync` must start a processor; dispose: drain processors before `Clear`; concurrent sender cache races; event-name / `IntegrationEvent` suffix alignment with subscription keys.
+⬜ Register subscription before starting processor; `DeleteRuleAsync` only after last handler; `SubscribeDynamicAsync` must start a processor; dispose: drain processors before `Clear`; concurrent sender cache races; event-name / `IntegrationEvent` suffix alignment with subscription keys.
 
 ### H7. RabbitMQ publish / consume reliability
 ⬜ Production `throw-fake-exception` sentinel; `PublishAsync` success vs unroutable; health check must use app credentials; typed/batch `_endpointNames` + consume start races.
@@ -101,6 +101,7 @@
 
 | # | Суть |
 |---|---|
+| ✅ ASB message settle (H6.1) | Complete only when `ProcessEventAsync` returns true; `AbandonMessageAsync` on failure so broker redelivers immediately |
 | ✅ #H4 HeadersContext Parse on bad metadata | dismissed: Parse throw on malformed UserId/SystemId is intentional; silent default worse; behavior try/catch logs and continues |
 | ✅ #H3 Batch bucket / GroupBy lifecycle | Idle buckets reclaimed after flush; cancellation registrations disposed on complete; key stays handler\|event\|group (options not in key — see Принято) |
 | ✅ #H2 EventBatchDispatcher shutdown | Dispose awaits in-flight flushes (message-limit + timer), not only leftover `_pending`; `_concurrency` disposed after drain; new enqueue rejected |

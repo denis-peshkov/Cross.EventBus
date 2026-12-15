@@ -286,10 +286,15 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
                 var eventName = $"{args.Message.Subject}{AzureServiceBusConst.INTEGRATION_EVENT_SUFFIX}";
                 var messageData = args.Message.Body.ToString();
 
-                // Завершить сообщение, чтобы оно больше не было получено.
+                // Complete only after handlers succeed; abandon on failure so the broker can redeliver
+                // (do not leave the lock to time out after Polly-captured handler failures).
                 if (await ProcessEventAsync(eventName, messageData).ConfigureAwait(false))
                 {
                     await args.CompleteMessageAsync(args.Message).ConfigureAwait(false);
+                }
+                else
+                {
+                    await args.AbandonMessageAsync(args.Message).ConfigureAwait(false);
                 }
             };
 
