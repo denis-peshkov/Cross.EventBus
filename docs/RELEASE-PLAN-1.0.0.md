@@ -27,7 +27,7 @@
 ⬜ Singleton facade resolves enrichers / `IHeadersContextAccessor` from root — validate Cross.Headers lifetime; if scoped, resolve per publish scope.
 
 ### H6. Azure Service Bus consume reliability
-⬜ `SubscribeDynamicAsync` must start a processor; event-name / `IntegrationEvent` suffix alignment with subscription keys.
+⬜ `SubscribeDynamicAsync` must start a processor.
 
 ### H7. RabbitMQ publish / consume reliability
 ⬜ Production `throw-fake-exception` sentinel; `PublishAsync` success vs unroutable; health check must use app credentials; typed/batch `_endpointNames` + consume start races.
@@ -70,7 +70,7 @@
 ⬜ Positive control: `UseAzureServiceBus` with health enabled registers `HealthCheckService`.
 
 ### M10. ASB tests ProcessEventAsync naming / mocks
-⬜ Align invoked event name with subscription key; configure connection mocks so tests reach assertions.
+⬜ Configure connection mocks so Subscribe/Publish tests reach assertions (naming aligned with Rabbit in H6.7).
 
 ---
 
@@ -94,6 +94,7 @@
 - CA2007 = error в `.editorconfig`; в production — `.ConfigureAwait(false)` (кроме `Task.Yield`); тесты — CA2007 none.
 - `wrap_extends_list_style = chop_if_long` — base/interface list не рубить по умолчанию.
 - Batch bucket key = handler|event|group only; один `BatchOptions` на handler+event (первый `GetOrAdd` wins) — без ml/tl/cl в ключе.
+- ASB topic/Subject = полное `type.Name` (как Rabbit), не короткое имя без `IntegrationEvent` — breaking для ранних ASB topology с короткими topic до первого public tag.
 
 ---
 
@@ -101,6 +102,7 @@
 
 | # | Суть |
 |---|---|
+| ✅ ASB event naming = Rabbit (H6.7) | Topic/Subject/subscription key = `type.Name` / `GetEventKey`; removed `IntegrationEvent` strip/append; dropped `AzureServiceBusConst` |
 | ✅ ASB sender cache concurrency (H6.6) | `ConcurrentDictionary` + `AddOrUpdate` for `ServiceBusSender` (recreate when closed) |
 | ✅ ASB dispose drain before Clear (H6.5) | `StopProcessingAsync` + `CloseAsync` on processors, then `_subsManager.Clear()` |
 | ✅ ASB DeleteRule after last handler (H6.3) | `DeleteRuleAsync` / clear endpoint name only when no typed/batch handlers remain for the event |

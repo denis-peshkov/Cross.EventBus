@@ -7,7 +7,6 @@ global using System.Threading.Tasks;
 global using System.Runtime.CompilerServices;
 global using Azure.Messaging.ServiceBus;
 global using Azure.Messaging.ServiceBus.Administration;
-global using Cross.EventBus.Providers.AzureServiceBus.Constants;
 global using Cross.EventBus.Providers.AzureServiceBus.Services;
 global using Cross.EventBus.Builder;
 global using Cross.EventBus.Contract.Extensions;

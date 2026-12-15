@@ -12,7 +12,6 @@ global using Cross.EventBus.Contract.Options;
 global using Cross.EventBus.Extensions;
 global using Cross.EventBus.Integrations;
 global using Cross.EventBus.Providers.AzureServiceBus;
-global using Cross.EventBus.Providers.AzureServiceBus.Constants;
 global using Cross.EventBus.Providers.AzureServiceBus.Extensions;
 global using Cross.EventBus.Providers.AzureServiceBus.Services;
 global using Cross.EventBus.Providers.AzureServiceBus.Tests.Common;

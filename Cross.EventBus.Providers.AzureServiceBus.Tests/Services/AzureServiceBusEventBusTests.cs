@@ -66,9 +66,8 @@ public class AzureServiceBusEventBusTests
         _subsManager.AddSubscription<TestIntegrationEvent, TestHandler>();
         var integrationEvent = new TestIntegrationEvent();
         var json = System.Text.Json.JsonSerializer.Serialize(integrationEvent);
-        var eventName = $"{nameof(TestIntegrationEvent)}";
 
-        // ProcessEventAsync rebuilds name with suffix from Subject; store by full type name used in GetEventKey
+        // Subject / subscription key = full type.Name (same as Rabbit / GetEventKey)
         var result = await InvokeProcessEventAsync(nameof(TestIntegrationEvent), json);
 
         result.Should().BeTrue();

@@ -58,7 +58,7 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
 
     public async Task PublishAsync(IntegrationEvent @event)
     {
-        var eventName = @event.GetType().Name.Replace(AzureServiceBusConst.INTEGRATION_EVENT_SUFFIX, "");
+        var eventName = @event.GetType().Name;
         var jsonMessage = JsonSerializer.Serialize(@event, @event.GetType());
         var body = Encoding.UTF8.GetBytes(jsonMessage);
 
@@ -104,7 +104,7 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         where TIntegrationEvent : IntegrationEvent
         where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>
     {
-        var eventName = typeof(TIntegrationEvent).Name.Replace(AzureServiceBusConst.INTEGRATION_EVENT_SUFFIX, "");
+        var eventName = _subsManager.GetEventKey<TIntegrationEvent>();
         if (!string.IsNullOrWhiteSpace(endpointName))
         {
             _endpointNames[eventName] = endpointName;
@@ -136,7 +136,7 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         where TIntegrationEvent : IntegrationEvent
         where TIntegrationEventHandler : IIntegrationEventBatchHandler<TIntegrationEvent>
     {
-        var eventName = typeof(TIntegrationEvent).Name.Replace(AzureServiceBusConst.INTEGRATION_EVENT_SUFFIX, "");
+        var eventName = _subsManager.GetEventKey<TIntegrationEvent>();
         if (!string.IsNullOrWhiteSpace(endpointName))
         {
             _endpointNames[eventName] = endpointName;
@@ -268,7 +268,7 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
             return;
         }
 
-        var eventName = typeof(TIntegrationEvent).Name.Replace(AzureServiceBusConst.INTEGRATION_EVENT_SUFFIX, "");
+        var eventName = _subsManager.GetEventKey<TIntegrationEvent>();
         var subscriptionName = ResolveEndpointName(eventName);
 
         try
@@ -303,7 +303,7 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         processor.ProcessMessageAsync +=
             async args =>
             {
-                var eventName = $"{args.Message.Subject}{AzureServiceBusConst.INTEGRATION_EVENT_SUFFIX}";
+                var eventName = args.Message.Subject;
                 var messageData = args.Message.Body.ToString();
 
                 // Complete only after handlers succeed; abandon on failure so the broker can redeliver
