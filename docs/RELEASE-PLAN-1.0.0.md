@@ -27,7 +27,7 @@
 ⬜ Singleton facade resolves enrichers / `IHeadersContextAccessor` from root — validate Cross.Headers lifetime; if scoped, resolve per publish scope.
 
 ### H6. Azure Service Bus consume reliability
-⬜ `SubscribeDynamicAsync` must start a processor; concurrent sender cache races; event-name / `IntegrationEvent` suffix alignment with subscription keys.
+⬜ `SubscribeDynamicAsync` must start a processor; event-name / `IntegrationEvent` suffix alignment with subscription keys.
 
 ### H7. RabbitMQ publish / consume reliability
 ⬜ Production `throw-fake-exception` sentinel; `PublishAsync` success vs unroutable; health check must use app credentials; typed/batch `_endpointNames` + consume start races.
@@ -101,6 +101,7 @@
 
 | # | Суть |
 |---|---|
+| ✅ ASB sender cache concurrency (H6.6) | `ConcurrentDictionary` + `AddOrUpdate` for `ServiceBusSender` (recreate when closed) |
 | ✅ ASB dispose drain before Clear (H6.5) | `StopProcessingAsync` + `CloseAsync` on processors, then `_subsManager.Clear()` |
 | ✅ ASB DeleteRule after last handler (H6.3) | `DeleteRuleAsync` / clear endpoint name only when no typed/batch handlers remain for the event |
 | ✅ ASB subscribe order (H6.2) | Topic + subject rule + in-memory handler before `StartProcessingAsync` (typed and batch) |

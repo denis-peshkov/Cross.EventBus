@@ -10,7 +10,7 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
 
     private readonly IServiceScopeFactory _serviceScopeFactory;
 
-    private readonly IDictionary<string, ServiceBusSender> _senders;
+    private readonly ConcurrentDictionary<string, ServiceBusSender> _senders;
 
     private readonly Dictionary<string, string> _endpointNames = new Dictionary<string, string>();
 
@@ -51,7 +51,7 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         _endpointNameFormatter = endpointNameFormatter ?? DefaultEndpointNameFormatter.Instance;
         _batchDispatcher = batchDispatcher ?? new EventBatchDispatcher();
         _processors = new List<ServiceBusProcessor>();
-        _senders = new Dictionary<string, ServiceBusSender>();
+        _senders = new ConcurrentDictionary<string, ServiceBusSender>();
         _retryPolicy = EventBusRetryPolicies.CreateProcessRetryPolicy(_logger, _subscriptionName);
         _publishRetryPolicy = CreatePublishRetryPolicy(_logger);
     }
@@ -78,13 +78,13 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         await _publishRetryPolicy.ExecuteAsync(
             async (ctx) =>
             {
-                _senders.TryGetValue(eventName, out ServiceBusSender sender);
-
-                if (sender == null || sender.IsClosed)
-                {
-                    sender = _azureServiceBusPersistentConnection.TopicClient.CreateSender(eventName);
-                    _senders[eventName] = sender;
-                }
+                var sender = _senders.AddOrUpdate(
+                    eventName,
+                    static (name, connection) => connection.TopicClient.CreateSender(name),
+                    static (name, existing, connection) => existing.IsClosed
+                        ? connection.TopicClient.CreateSender(name)
+                        : existing,
+                    _azureServiceBusPersistentConnection);
 
                 await sender.SendMessageAsync(message).ConfigureAwait(false);
             },
