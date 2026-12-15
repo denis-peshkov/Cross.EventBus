@@ -134,5 +134,34 @@ public class InMemoryEventBusSubscriptionsManagerTests
 
         manager.GetEventTypeByName("Missing").Should().BeNull();
     }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void AddBatchSubscription_ShouldRegisterBatchHandler()
+    {
+        var manager = new InMemoryEventBusSubscriptionsManager();
+        var options = new IntegrationEventBatchOptions { MessageLimit = 3 };
+
+        manager.AddBatchSubscription<TestIntegrationEvent, TestIntegrationEventBatchHandler>(options);
+
+        manager.HasSubscriptionsForEvent<TestIntegrationEvent>().Should().BeTrue();
+        var subscription = manager.GetHandlersForEvent<TestIntegrationEvent>().Single();
+        subscription.IsBatch.Should().BeTrue();
+        subscription.HandlerType.Should().Be(typeof(TestIntegrationEventBatchHandler));
+        subscription.BatchOptions.Should().BeSameAs(options);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void RemoveBatchSubscription_ShouldUnregisterBatchHandler()
+    {
+        var manager = new InMemoryEventBusSubscriptionsManager();
+        manager.AddBatchSubscription<TestIntegrationEvent, TestIntegrationEventBatchHandler>(
+            new IntegrationEventBatchOptions { MessageLimit = 2 });
+
+        manager.RemoveBatchSubscription<TestIntegrationEvent, TestIntegrationEventBatchHandler>();
+
+        manager.HasSubscriptionsForEvent<TestIntegrationEvent>().Should().BeFalse();
+    }
 }
 

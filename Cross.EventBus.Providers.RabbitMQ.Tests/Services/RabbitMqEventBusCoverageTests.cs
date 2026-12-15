@@ -130,6 +130,57 @@ public class RabbitMqEventBusCoverageTests
         _connection.Verify(x => x.TryConnect(), Times.AtLeastOnce);
     }
 
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task ProcessEventAsync_ShouldEnqueue_WhenBatchSubscription()
+    {
+        var batchHandler = new RecordingBatchHandler();
+        var services = new ServiceCollection();
+        services.AddSingleton(batchHandler);
+        await using var provider = services.BuildServiceProvider();
+
+        var dispatcher = new EventBatchDispatcher();
+        var bus = new RabbitMqEventBus(
+            _connection.Object,
+            _logger.Object,
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            _subsManager,
+            serviceName: "orders",
+            retryCount: 2,
+            batchDispatcher: dispatcher);
+
+        await bus.SubscribeBatchAsync<TestIntegrationEvent, RecordingBatchHandler>(
+            new IntegrationEventBatchOptions { MessageLimit = 1, TimeLimit = TimeSpan.FromMinutes(1) });
+
+        var json = System.Text.Json.JsonSerializer.Serialize(new TestIntegrationEvent());
+        var method = typeof(RabbitMqEventBus).GetMethod(
+            "ProcessEventAsync",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        await (Task)method!.Invoke(bus, new object[] { nameof(TestIntegrationEvent), json })!;
+
+        batchHandler.Batches.Should().ContainSingle().Which.Should().ContainSingle();
+        await dispatcher.DisposeAsync();
+        bus.Dispose();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task SubscribeBatchAsync_ShouldBindQueue_WhenConnected()
+    {
+        await _bus.SubscribeBatchAsync<TestIntegrationEvent, RecordingBatchHandler>(
+            new IntegrationEventBatchOptions { MessageLimit = 2, TimeLimit = TimeSpan.FromSeconds(1) });
+
+        _channel.Verify(
+            x => x.QueueBind(
+                $"{nameof(TestIntegrationEvent)}.orders",
+                nameof(TestIntegrationEvent),
+                nameof(TestIntegrationEvent),
+                null),
+            Times.Once);
+        _subsManager.HasSubscriptionsForEvent<TestIntegrationEvent>().Should().BeTrue();
+        _subsManager.GetHandlersForEvent<TestIntegrationEvent>().Single().IsBatch.Should().BeTrue();
+    }
+
     private Task InvokeProcessEventAsync(string eventName, string message)
     {
         var method = typeof(RabbitMqEventBus).GetMethod(
@@ -150,4 +201,16 @@ public class RabbitMqEventBusCoverageTests
     {
         public Task Handle(dynamic eventData) => Task.CompletedTask;
     }
+
+    private sealed class RecordingBatchHandler : IIntegrationEventBatchHandler<TestIntegrationEvent>
+    {
+        public List<IReadOnlyList<TestIntegrationEvent>> Batches { get; } = new();
+
+        public Task Handle(IReadOnlyList<TestIntegrationEvent> integrationEvents)
+        {
+            Batches.Add(integrationEvents.ToList());
+            return Task.CompletedTask;
+        }
+    }
 }
+

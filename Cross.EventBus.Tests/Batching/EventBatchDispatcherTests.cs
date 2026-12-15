@@ -8,12 +8,7 @@ public class EventBatchDispatcherTests
     public async Task EnqueueAsync_ShouldFlush_WhenMessageLimitReached()
     {
         var handled = new List<IReadOnlyList<BatchTestIntegrationEvent>>();
-        var services = new ServiceCollection();
-        services.AddSingleton<RecordingBatchHandler>(
-            _ => new RecordingBatchHandler(batch => handled.Add(batch.ToList())));
-        services.AddSingleton<IIntegrationEventBatchHandler<BatchTestIntegrationEvent>>(
-            sp => sp.GetRequiredService<RecordingBatchHandler>());
-        await using var provider = services.BuildServiceProvider();
+        await using var provider = BuildProvider(handled);
 
         var dispatcher = new EventBatchDispatcher();
         var options = new IntegrationEventBatchOptions { MessageLimit = 3, TimeLimit = TimeSpan.FromMinutes(1) };
@@ -42,12 +37,7 @@ public class EventBatchDispatcherTests
     public async Task EnqueueAsync_ShouldFlushPartial_WhenTimeLimitElapses()
     {
         var handled = new List<IReadOnlyList<BatchTestIntegrationEvent>>();
-        var services = new ServiceCollection();
-        services.AddSingleton<RecordingBatchHandler>(
-            _ => new RecordingBatchHandler(batch => handled.Add(batch.ToList())));
-        services.AddSingleton<IIntegrationEventBatchHandler<BatchTestIntegrationEvent>>(
-            sp => sp.GetRequiredService<RecordingBatchHandler>());
-        await using var provider = services.BuildServiceProvider();
+        await using var provider = BuildProvider(handled);
 
         var dispatcher = new EventBatchDispatcher();
         var options = new IntegrationEventBatchOptions
@@ -74,12 +64,7 @@ public class EventBatchDispatcherTests
     public async Task EnqueueAsync_ShouldFlushSeparately_PerGroupKey()
     {
         var handled = new List<IReadOnlyList<BatchTestIntegrationEvent>>();
-        var services = new ServiceCollection();
-        services.AddSingleton<RecordingBatchHandler>(
-            _ => new RecordingBatchHandler(batch => handled.Add(batch.ToList())));
-        services.AddSingleton<IIntegrationEventBatchHandler<BatchTestIntegrationEvent>>(
-            sp => sp.GetRequiredService<RecordingBatchHandler>());
-        await using var provider = services.BuildServiceProvider();
+        await using var provider = BuildProvider(handled);
 
         var dispatcher = new EventBatchDispatcher();
         var options = new IntegrationEventBatchOptions
@@ -103,6 +88,154 @@ public class EventBatchDispatcherTests
         handled.Should().Contain(batch => batch.Select(e => e.Value).SequenceEqual(new[] { 10, 20 }));
     }
 
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task DisposeAsync_ShouldFlushRemaining_AndRejectFurtherEnqueue()
+    {
+        var handled = new List<IReadOnlyList<BatchTestIntegrationEvent>>();
+        await using var provider = BuildProvider(handled);
+
+        var dispatcher = new EventBatchDispatcher();
+        var options = new IntegrationEventBatchOptions
+        {
+            MessageLimit = 10,
+            TimeLimit = TimeSpan.FromMinutes(1)
+        };
+        var subscription = SubscriptionInfo.Batch(typeof(RecordingBatchHandler), options);
+        var scopeFactory = provider.GetRequiredService<IServiceScopeFactory>();
+
+        var pending = dispatcher.EnqueueAsync(
+            new BatchTestIntegrationEvent { Value = 7 },
+            subscription,
+            typeof(BatchTestIntegrationEvent),
+            scopeFactory);
+
+        await dispatcher.DisposeAsync();
+        await pending.WaitAsync(TimeSpan.FromSeconds(2));
+
+        handled.Should().ContainSingle().Which.Should().ContainSingle().Which.Value.Should().Be(7);
+
+        Action act = () => _ = dispatcher.EnqueueAsync(
+            new BatchTestIntegrationEvent { Value = 8 },
+            subscription,
+            typeof(BatchTestIntegrationEvent),
+            scopeFactory);
+
+        act.Should().Throw<ObjectDisposedException>();
+
+        await dispatcher.DisposeAsync();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void EnqueueAsync_ShouldThrow_WhenArgumentsInvalid()
+    {
+        var dispatcher = new EventBatchDispatcher();
+        var options = new IntegrationEventBatchOptions { MessageLimit = 2, TimeLimit = TimeSpan.FromSeconds(1) };
+        var batchSubscription = SubscriptionInfo.Batch(typeof(RecordingBatchHandler), options);
+        var typedSubscription = SubscriptionInfo.Typed(typeof(RecordingBatchHandler));
+        var scopeFactory = new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
+        var ev = new BatchTestIntegrationEvent();
+
+        Action actEvent = () => _ = dispatcher.EnqueueAsync(null!, batchSubscription, typeof(BatchTestIntegrationEvent), scopeFactory);
+        Action actSubscription = () => _ = dispatcher.EnqueueAsync(ev, null!, typeof(BatchTestIntegrationEvent), scopeFactory);
+        Action actNotBatch = () => _ = dispatcher.EnqueueAsync(ev, typedSubscription, typeof(BatchTestIntegrationEvent), scopeFactory);
+        Action actEventType = () => _ = dispatcher.EnqueueAsync(ev, batchSubscription, null!, scopeFactory);
+        Action actScope = () => _ = dispatcher.EnqueueAsync(ev, batchSubscription, typeof(BatchTestIntegrationEvent), null!);
+
+        actEvent.Should().Throw<ArgumentNullException>().WithParameterName("integrationEvent");
+        actSubscription.Should().Throw<ArgumentNullException>().WithParameterName("subscription");
+        actNotBatch.Should().Throw<ArgumentException>().WithParameterName("subscription");
+        actEventType.Should().Throw<ArgumentNullException>().WithParameterName("eventType");
+        actScope.Should().Throw<ArgumentNullException>().WithParameterName("scopeFactory");
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task EnqueueAsync_ShouldFault_WhenBatchHandlerMissingFromDi()
+    {
+        var services = new ServiceCollection();
+        await using var provider = services.BuildServiceProvider();
+
+        var dispatcher = new EventBatchDispatcher();
+        var options = new IntegrationEventBatchOptions { MessageLimit = 1, TimeLimit = TimeSpan.FromMinutes(1) };
+        var subscription = SubscriptionInfo.Batch(typeof(RecordingBatchHandler), options);
+
+        var enqueue = dispatcher.EnqueueAsync(
+            new BatchTestIntegrationEvent { Value = 1 },
+            subscription,
+            typeof(BatchTestIntegrationEvent),
+            provider.GetRequiredService<IServiceScopeFactory>());
+
+        var act = async () => await enqueue;
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*RecordingBatchHandler*");
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task EnqueueAsync_ShouldFault_WhenBatchHandlerThrows()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<ThrowingBatchHandler>();
+        await using var provider = services.BuildServiceProvider();
+
+        var dispatcher = new EventBatchDispatcher();
+        var options = new IntegrationEventBatchOptions { MessageLimit = 1, TimeLimit = TimeSpan.FromMinutes(1) };
+        var subscription = SubscriptionInfo.Batch(typeof(ThrowingBatchHandler), options);
+
+        var enqueue = dispatcher.EnqueueAsync(
+            new BatchTestIntegrationEvent { Value = 1 },
+            subscription,
+            typeof(BatchTestIntegrationEvent),
+            provider.GetRequiredService<IServiceScopeFactory>());
+
+        // Handle is invoked via reflection — failure is wrapped in TargetInvocationException.
+        var act = async () => await enqueue;
+        var thrown = await act.Should().ThrowAsync<System.Reflection.TargetInvocationException>();
+        thrown.Which.InnerException.Should().BeOfType<InvalidOperationException>()
+            .Which.Message.Should().Be("batch-handler-failed");
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task EnqueueAsync_ShouldCancel_WhenTokenCancelledBeforeFlush()
+    {
+        var handled = new List<IReadOnlyList<BatchTestIntegrationEvent>>();
+        await using var provider = BuildProvider(handled);
+
+        var dispatcher = new EventBatchDispatcher();
+        var options = new IntegrationEventBatchOptions
+        {
+            MessageLimit = 10,
+            TimeLimit = TimeSpan.FromMinutes(1)
+        };
+        var subscription = SubscriptionInfo.Batch(typeof(RecordingBatchHandler), options);
+        using var cts = new CancellationTokenSource();
+
+        var enqueue = dispatcher.EnqueueAsync(
+            new BatchTestIntegrationEvent { Value = 1 },
+            subscription,
+            typeof(BatchTestIntegrationEvent),
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            cts.Token);
+
+        cts.Cancel();
+
+        var act = async () => await enqueue;
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    private static ServiceProvider BuildProvider(List<IReadOnlyList<BatchTestIntegrationEvent>> handled)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<RecordingBatchHandler>(
+            _ => new RecordingBatchHandler(batch => handled.Add(batch.ToList())));
+        services.AddSingleton<IIntegrationEventBatchHandler<BatchTestIntegrationEvent>>(
+            sp => sp.GetRequiredService<RecordingBatchHandler>());
+        return services.BuildServiceProvider();
+    }
+
     private sealed record BatchTestIntegrationEvent : IntegrationEvent
     {
         public int Value { get; set; }
@@ -124,5 +257,11 @@ public class EventBatchDispatcherTests
             _onHandle(integrationEvents);
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class ThrowingBatchHandler : IIntegrationEventBatchHandler<BatchTestIntegrationEvent>
+    {
+        public Task Handle(IReadOnlyList<BatchTestIntegrationEvent> integrationEvents)
+            => throw new InvalidOperationException("batch-handler-failed");
     }
 }

@@ -4,6 +4,7 @@ global using System.IO;
 global using System.Linq;
 global using System.Net.Sockets;
 global using System.Threading.Tasks;
+global using Cross.EventBus.Batching;
 global using Cross.EventBus.Builder;
 global using Cross.EventBus.Contract.Extensions;
 global using Cross.EventBus.Contract.Formatters;
