@@ -106,6 +106,51 @@ public class AzureServiceBusEventBusTests
 
     [Test]
     [Category(TestCategory.UNIT)]
+    public async Task UnsubscribeBatchAsync_ShouldRemoveBatchSubscription()
+    {
+        _subsManager.AddBatchSubscription<TestIntegrationEvent, RecordingBatchHandler>(
+            new IntegrationEventBatchOptions { MessageLimit = 1, TimeLimit = TimeSpan.FromSeconds(1) });
+
+        await _bus.UnsubscribeBatchAsync<TestIntegrationEvent, RecordingBatchHandler>();
+
+        _subsManager.HasSubscriptionsForEvent<TestIntegrationEvent>().Should().BeFalse();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task ProcessEventAsync_ShouldEnqueue_WhenBatchSubscription()
+    {
+        var batchHandler = new RecordingBatchHandler();
+        var services = new ServiceCollection();
+        services.AddSingleton(batchHandler);
+        await using var provider = services.BuildServiceProvider();
+
+        var dispatcher = new EventBatchDispatcher();
+        var bus = new AzureServiceBusEventBus(
+            _connection.Object,
+            _logger.Object,
+            _subsManager,
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            "orders",
+            batchDispatcher: dispatcher);
+
+        _subsManager.AddBatchSubscription<TestIntegrationEvent, RecordingBatchHandler>(
+            new IntegrationEventBatchOptions { MessageLimit = 1, TimeLimit = TimeSpan.FromMinutes(1) });
+
+        var json = System.Text.Json.JsonSerializer.Serialize(new TestIntegrationEvent());
+        var method = typeof(AzureServiceBusEventBus).GetMethod(
+            "ProcessEventAsync",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        var result = await (Task<bool>)method!.Invoke(bus, new object[] { nameof(TestIntegrationEvent), json })!;
+
+        result.Should().BeTrue();
+        batchHandler.Batches.Should().ContainSingle().Which.Should().ContainSingle();
+        await dispatcher.DisposeAsync();
+        await bus.DisposeAsync();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
     public async Task ErrorHandler_ShouldLogAndComplete()
     {
         var method = typeof(AzureServiceBusEventBus).GetMethod(
@@ -187,6 +232,17 @@ public class AzureServiceBusEventBusTests
         public Task Handle(dynamic eventData)
         {
             Handled = true;
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RecordingBatchHandler : IIntegrationEventBatchHandler<TestIntegrationEvent>
+    {
+        public List<IReadOnlyList<TestIntegrationEvent>> Batches { get; } = new();
+
+        public Task Handle(IReadOnlyList<TestIntegrationEvent> integrationEvents)
+        {
+            Batches.Add(integrationEvents.ToList());
             return Task.CompletedTask;
         }
     }

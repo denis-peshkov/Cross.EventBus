@@ -79,6 +79,38 @@ public class AddBatchHandlerTests
         capturedOptions.GroupBy!(sample).Should().Be(sample.Id.ToString());
     }
 
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void AddBatchHandler_ShouldThrow_WhenOptionsInvalid()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(new Mock<IEventBusTransport>().Object);
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+
+        Action act = () => services.AddCrossEventBus(
+            bus => bus.AddBatchHandler<BatchHandlerTestEvent, TestBatchHandler>(o => o.MessageLimit = 0));
+
+        act.Should().Throw<ArgumentOutOfRangeException>().WithParameterName("MessageLimit");
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void AddBatchHandler_WithGroupBy_ShouldThrow_WhenGroupByNull()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton(new Mock<IEventBusTransport>().Object);
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+
+        Action act = () => services.AddCrossEventBus(
+            bus => bus.AddBatchHandler<BatchHandlerTestEvent, TestBatchHandler>(
+                o => o.MessageLimit = 2,
+                groupBy: null!));
+
+        act.Should().Throw<ArgumentNullException>().WithParameterName("groupBy");
+    }
+
     private sealed record BatchHandlerTestEvent : IntegrationEvent;
 
     private sealed class TestBatchHandler : IIntegrationEventBatchHandler<BatchHandlerTestEvent>

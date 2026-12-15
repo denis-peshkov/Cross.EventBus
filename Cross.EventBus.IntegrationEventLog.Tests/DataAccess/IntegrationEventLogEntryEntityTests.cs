@@ -34,4 +34,21 @@ public class IntegrationEventLogEntryEntityTests
         entry.IntegrationEvent.Should().BeOfType<TestLogIntegrationEvent>();
         entry.IntegrationEvent!.Id.Should().Be(integrationEvent.Id);
     }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void PrivateParameterlessConstructor_ShouldCreateInstance()
+    {
+        var ctor = typeof(IntegrationEventLogEntryEntity).GetConstructor(
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+            binder: null,
+            types: Type.EmptyTypes,
+            modifiers: null);
+
+        ctor.Should().NotBeNull();
+        var entry = (IntegrationEventLogEntryEntity)ctor!.Invoke(null);
+
+        entry.Should().NotBeNull();
+        entry.EventTypeShortName.Should().BeNull();
+    }
 }

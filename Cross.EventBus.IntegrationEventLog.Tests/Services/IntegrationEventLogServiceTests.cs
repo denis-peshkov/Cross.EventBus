@@ -11,4 +11,16 @@ public class IntegrationEventLogServiceTests
 
         act.Should().Throw<ArgumentNullException>();
     }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task SaveEvent_ShouldThrow_WhenTransactionNull()
+    {
+        var connection = new Mock<DbConnection>();
+        var service = new IntegrationEventLogService(connection.Object);
+
+        Func<Task> act = () => service.SaveEvent(new TestLogIntegrationEvent(), null!);
+
+        await act.Should().ThrowAsync<ArgumentNullException>().WithParameterName("transaction");
+    }
 }

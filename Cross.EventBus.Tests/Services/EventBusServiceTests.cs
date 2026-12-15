@@ -112,6 +112,30 @@ public class EventBusServiceTests
             Times.Once);
     }
 
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task SubscribeBatchAsync_ShouldDelegateToTransport()
+    {
+        var options = new IntegrationEventBatchOptions { MessageLimit = 4 };
+
+        await _eventBusService.SubscribeBatchAsync<TestQueueIntegrationEvent, TestQueueBatchHandler>(options, "batch-ep");
+
+        _transportMock.Verify(
+            x => x.SubscribeBatchAsync<TestQueueIntegrationEvent, TestQueueBatchHandler>(options, "batch-ep"),
+            Times.Once);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task UnsubscribeBatchAsync_ShouldDelegateToTransport()
+    {
+        await _eventBusService.UnsubscribeBatchAsync<TestQueueIntegrationEvent, TestQueueBatchHandler>();
+
+        _transportMock.Verify(
+            x => x.UnsubscribeBatchAsync<TestQueueIntegrationEvent, TestQueueBatchHandler>(),
+            Times.Once);
+    }
+
     private sealed class TestIntegrationEventEnricher : IIntegrationEventEnricher
     {
         public void Enrich(IntegrationEvent integrationEvent)
@@ -123,6 +147,11 @@ public class EventBusServiceTests
     private sealed class TestQueueIntegrationEventHandler : IIntegrationEventHandler<TestQueueIntegrationEvent>
     {
         public Task Handle(TestQueueIntegrationEvent ev) => Task.CompletedTask;
+    }
+
+    private sealed class TestQueueBatchHandler : IIntegrationEventBatchHandler<TestQueueIntegrationEvent>
+    {
+        public Task Handle(IReadOnlyList<TestQueueIntegrationEvent> integrationEvents) => Task.CompletedTask;
     }
 
     private sealed class TestDynamicHandler : IDynamicIntegrationEventHandler

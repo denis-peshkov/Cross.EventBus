@@ -181,6 +181,33 @@ public class RabbitMqEventBusCoverageTests
         _subsManager.GetHandlersForEvent<TestIntegrationEvent>().Single().IsBatch.Should().BeTrue();
     }
 
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task SubscribeBatchAsync_WithEndpointName_ShouldOverrideQueueName()
+    {
+        const string endpointName = "custom-batch-queue";
+
+        await _bus.SubscribeBatchAsync<TestIntegrationEvent, RecordingBatchHandler>(
+            new IntegrationEventBatchOptions { MessageLimit = 2, TimeLimit = TimeSpan.FromSeconds(1) },
+            endpointName);
+
+        _channel.Verify(
+            x => x.QueueBind(endpointName, nameof(TestIntegrationEvent), nameof(TestIntegrationEvent), null),
+            Times.Once);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task UnsubscribeBatchAsync_ShouldRemoveBatchSubscription()
+    {
+        await _bus.SubscribeBatchAsync<TestIntegrationEvent, RecordingBatchHandler>(
+            new IntegrationEventBatchOptions { MessageLimit = 2, TimeLimit = TimeSpan.FromSeconds(1) });
+
+        await _bus.UnsubscribeBatchAsync<TestIntegrationEvent, RecordingBatchHandler>();
+
+        _subsManager.HasSubscriptionsForEvent<TestIntegrationEvent>().Should().BeFalse();
+    }
+
     private Task InvokeProcessEventAsync(string eventName, string message)
     {
         var method = typeof(RabbitMqEventBus).GetMethod(

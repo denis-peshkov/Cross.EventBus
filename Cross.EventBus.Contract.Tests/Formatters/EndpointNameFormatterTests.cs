@@ -74,5 +74,51 @@ public class EndpointNameFormatterTests
             .Format("OrderStarted", "orders")
             .Should().Be("Ctx_OrderStarted_Orders_Dev");
     }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void KebabCase_ShouldReplaceUnderscoreDotAndSpaceWithHyphen()
+    {
+        // Current formatter emits a hyphen per separator char (no collapse of runs).
+        new KebabCaseEndpointNameFormatter()
+            .Format("Order_Started.Event Name", "api")
+            .Should().Be("order--started--event--name.api");
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void KebabCase_ShouldReturnEmpty_WhenValueEmpty()
+    {
+        new KebabCaseEndpointNameFormatter()
+            .Format(string.Empty, null)
+            .Should().BeEmpty();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void KebabCase_ShouldUseDefaultSeparator_WhenSeparatorEmpty()
+    {
+        new KebabCaseEndpointNameFormatter(separator: string.Empty)
+            .Format("OrderStarted", "orders")
+            .Should().Be("order-started.orders");
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void PascalCase_ShouldReturnEmpty_WhenValueWhitespace()
+    {
+        new PascalCaseEndpointNameFormatter()
+            .Format("   ", null)
+            .Should().BeEmpty();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void PascalCase_ShouldKeepSingleCharParts()
+    {
+        new PascalCaseEndpointNameFormatter()
+            .Format("a-b", null)
+            .Should().Be("AB");
+    }
 }
 
