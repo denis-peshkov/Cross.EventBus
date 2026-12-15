@@ -6,6 +6,7 @@ global using System.Net.Sockets;
 global using System.Threading.Tasks;
 global using Cross.EventBus.Builder;
 global using Cross.EventBus.Contract.Extensions;
+global using Cross.EventBus.Contract.Formatters;
 global using Cross.EventBus.Contract.Integrations;
 global using Cross.EventBus.Contract.Options;
 global using Cross.EventBus.Extensions;

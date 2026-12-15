@@ -22,3 +22,15 @@ Published versions: [GitHub Releases](https://github.com/denis-peshkov/Cross.Eve
 
 - GitVersion; multi-sync / multi-async pack workflows; `update-nuspec-action@v3`; breaking-gate, branch-policy, backmerge, triage.
 - Issue / PR templates, CodeRabbit, Cursor rules & release-plan skills.
+
+---
+
+## Unreleased
+
+### Added
+
+- Endpoint name formatter: `SetEndpointNameFormatter` with `DefaultEndpointNameFormatter`, `KebabCaseEndpointNameFormatter`, and `PascalCaseEndpointNameFormatter` (event + `SubscriptionClientName`, configurable separator / prefix / suffix); explicit `AddHandler(..., endpointName)` wins over the formatter.
+
+### Changed
+
+- Azure Service Bus default subscription name now follows `DefaultEndpointNameFormatter` (`{EventName}.{SubscriptionClientName}`) instead of only `SubscriptionClientName`.

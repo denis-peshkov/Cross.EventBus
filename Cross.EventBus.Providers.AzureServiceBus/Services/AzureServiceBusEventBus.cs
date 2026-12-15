@@ -18,6 +18,8 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
 
     private readonly string _subscriptionName;
 
+    private readonly IEndpointNameFormatter _endpointNameFormatter;
+
     private AsyncRetryPolicy _retryPolicy;
 
     private readonly AsyncRetryPolicy _publishRetryPolicy;
@@ -35,13 +37,15 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         ILogger<AzureServiceBusEventBus> logger,
         IEventBusSubscriptionsManager subsManager,
         IServiceScopeFactory serviceScopeFactory,
-        string subscriptionClientName)
+        string subscriptionClientName,
+        IEndpointNameFormatter endpointNameFormatter = null)
     {
         _azureServiceBusPersistentConnection = azureServiceBusPersistentConnection;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _subsManager = subsManager ?? new InMemoryEventBusSubscriptionsManager();
         _serviceScopeFactory = serviceScopeFactory;
         _subscriptionName = subscriptionClientName;
+        _endpointNameFormatter = endpointNameFormatter ?? DefaultEndpointNameFormatter.Instance;
         _processors = new List<ServiceBusProcessor>();
         _senders = new Dictionary<string, ServiceBusSender>();
         _retryPolicy = EventBusRetryPolicies.CreateProcessRetryPolicy(_logger, _subscriptionName);
@@ -135,7 +139,7 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
             return endpointName;
         }
 
-        return _subscriptionName ?? string.Empty;
+        return _endpointNameFormatter.Format(eventName, _subscriptionName);
     }
 
     private async Task CreateTopicAndSubscriptionAsync(string eventName, string subscriptionName)

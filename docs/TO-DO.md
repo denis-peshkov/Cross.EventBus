@@ -138,18 +138,3 @@ bus.AddHandler<TEvent, THandler>(o => o.Subscribe = false);
 ```
 
 **Критерий готовности:** дефолт — автоподписка; opt-out покрыт тестом; в README написано, когда это нужно (и когда не нужно).
-
----
-
-## [ ] Формат имён (endpoint name formatter)
-
-**Зачем:** единая политика имён queue/topic/subscription без правки каждого handler’а (kebab-case, prefix сервиса, suffix окружения и т.п.). В MT: `SetEndpointNameFormatter(...)`.
-
-**Эскиз:**
-```csharp
-bus.SetEndpointNameFormatter(new KebabCaseEndpointNameFormatter(prefix: "ordering"));
-// OrderStartedIntegrationEvent → ordering-order-started-integration-event
-// или сохраняем текущий шаблон как DefaultEndpointNameFormatter
-```
-
-**Критерий готовности:** дефолтный formatter = текущая конвенция `{EventName}.{SubscriptionClientName}`; кастомный formatter подключается одним вызовом; явный `AddHandler(..., endpointName)` имеет приоритет над formatter.

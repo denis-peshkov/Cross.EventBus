@@ -24,6 +24,7 @@ public static class ServiceCollectionExtensions
     private static void AddEventBus(this IServiceCollection services, IConfiguration configuration)
     {
         services.TryAddSingleton<IScopeServiceProviderAccessor, ScopeServiceProviderAccessor>();
+        services.TryAddSingleton<IEndpointNameFormatter, DefaultEndpointNameFormatter>();
 
         services.TryAddSingleton<IEventBusTransport>(sp =>
         {
@@ -32,8 +33,15 @@ public static class ServiceCollectionExtensions
             var logger = sp.GetRequiredService<ILogger<AzureServiceBusEventBus>>();
             var eventBusSubscriptionsManager = sp.GetRequiredService<IEventBusSubscriptionsManager>();
             var subscriptionName = configuration[EventBusConst.SUBSCRIPTION_CLIENT_NAME];
+            var endpointNameFormatter = sp.GetRequiredService<IEndpointNameFormatter>();
 
-            return new AzureServiceBusEventBus(azureServiceBusPersistentConnection, logger, eventBusSubscriptionsManager, iServiceScopeFactory, subscriptionName);
+            return new AzureServiceBusEventBus(
+                azureServiceBusPersistentConnection,
+                logger,
+                eventBusSubscriptionsManager,
+                iServiceScopeFactory,
+                subscriptionName,
+                endpointNameFormatter);
         });
 
         services.TryAddSingleton<IEventBusSubscriptionsManager, InMemoryEventBusSubscriptionsManager>();

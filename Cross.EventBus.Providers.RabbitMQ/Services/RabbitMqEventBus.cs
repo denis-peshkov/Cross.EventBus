@@ -18,6 +18,8 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
 
     private readonly string _serviceName;
 
+    private readonly IEndpointNameFormatter _endpointNameFormatter;
+
     private readonly AsyncRetryPolicy _retryPolicy;
 
     private const string EVENT_NAME_KEY = EventBusRetryPolicies.EventNameKey;
@@ -30,7 +32,8 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         IServiceScopeFactory iServiceScopeFactory,
         IEventBusSubscriptionsManager subsManager,
         string serviceName = null,
-        int retryCount = 1)
+        int retryCount = 1,
+        IEndpointNameFormatter endpointNameFormatter = null)
     {
         _persistentConnection = persistentConnection;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -38,6 +41,7 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         _serviceName = serviceName;
         _serviceScopeFactory = iServiceScopeFactory;
         _retryCount = retryCount;
+        _endpointNameFormatter = endpointNameFormatter ?? DefaultEndpointNameFormatter.Instance;
         _subsManager.OnEventRemoved += SubsManager_OnEventRemoved;
         _retryPolicy = EventBusRetryPolicies.CreateProcessRetryPolicy(_logger, _serviceName, _retryCount);
     }
@@ -138,7 +142,7 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
             return endpointName;
         }
 
-        return $"{eventName}.{_serviceName}";
+        return _endpointNameFormatter.Format(eventName, _serviceName);
     }
 
     private void DoInternalSubscription(string eventName)

@@ -29,4 +29,24 @@ internal sealed class EventBusBuilder : IEventBusBuilder
 
         return this;
     }
+
+    public IEventBusBuilder SetEndpointNameFormatter(IEndpointNameFormatter formatter)
+    {
+        if (formatter == null)
+        {
+            throw new ArgumentNullException(nameof(formatter));
+        }
+
+        for (var i = Services.Count - 1; i >= 0; i--)
+        {
+            if (Services[i].ServiceType == typeof(IEndpointNameFormatter))
+            {
+                Services.RemoveAt(i);
+            }
+        }
+
+        Services.AddSingleton(formatter);
+        return this;
+    }
 }
+

@@ -27,6 +27,7 @@ public static class ServiceCollectionExtensions
     private static void AddEventBus(this IServiceCollection services, IConfiguration configuration)
     {
         services.TryAddSingleton<IScopeServiceProviderAccessor, ScopeServiceProviderAccessor>();
+        services.TryAddSingleton<IEndpointNameFormatter, DefaultEndpointNameFormatter>();
 
         services.TryAddSingleton<IEventBusTransport>(
             sp =>
@@ -40,6 +41,7 @@ public static class ServiceCollectionExtensions
                     ? int.Parse(eventBusRetryCountValue)
                     : 5;
                 var subscriptionName = configuration[EventBusConst.SUBSCRIPTION_CLIENT_NAME];
+                var endpointNameFormatter = sp.GetRequiredService<IEndpointNameFormatter>();
 
                 return new RabbitMqEventBus(
                     rabbitMqPersistentConnection,
@@ -47,7 +49,8 @@ public static class ServiceCollectionExtensions
                     iServiceScopeFactory,
                     eventBusSubscriptionsManager,
                     subscriptionName,
-                    retryCount);
+                    retryCount,
+                    endpointNameFormatter);
             });
 
         services.TryAddSingleton<IEventBusSubscriptionsManager, InMemoryEventBusSubscriptionsManager>();

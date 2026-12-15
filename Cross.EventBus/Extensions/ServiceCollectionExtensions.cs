@@ -41,6 +41,8 @@ public static class ServiceCollectionExtensions
             throw new ArgumentNullException(nameof(configure));
         }
 
+        services.TryAddSingleton<IEndpointNameFormatter, DefaultEndpointNameFormatter>();
+
         var builder = new EventBusBuilder(services, configuration);
         configure(builder);
 

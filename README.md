@@ -109,12 +109,14 @@ services.AddCrossEventBus(bus =>
 
     // bus.UseOutbox<MyDbContext>();
 
-    bus.AddHandler<OrderStartedIntegrationEvent, OrderStartedIntegrationEventHandler>("ordering.order-started"); // optional endpoint name
+    // bus.SetEndpointNameFormatter(new PascalCaseEndpointNameFormatter(prefix: "ordering"));
+
+    bus.AddHandler<OrderStartedIntegrationEvent, OrderStartedIntegrationEventHandler>("ordering.order-started"); // optional; wins over formatter
     bus.AddHandler<OrderPaidIntegrationEvent, OrderPaidIntegrationEventHandler>();
 });
 ```
 
-Optional endpoint name sets the RabbitMQ queue or Azure Service Bus subscription name; omit it to keep the default.
+Optional endpoint name sets the RabbitMQ queue / Azure Service Bus subscription name and wins over `SetEndpointNameFormatter`. Without either, the default is `{EventName}.{SubscriptionClientName}`.
 
 Publish through `IEventBus` (`Cross.EventBus.Integrations`). Tests can call `AddCrossEventBus(configuration, configure)` when configuration is not already a singleton on the collection.
 
@@ -129,7 +131,7 @@ Applications take `IEventBus` from `Cross.EventBus`. Providers register only `IE
 
 `AddRabbitMqModule`, `AddAzureServiceBusModule`, `AddQueueModule`, and `AddQueue` still compile and are obsolete. `AddQueue` is a no-op.
 
-Default queue / subscription name: `{EventName}.{SubscriptionClientName}`.
+Default queue / subscription name: `{EventName}.{SubscriptionClientName}` (`DefaultEndpointNameFormatter`). Override globally with `SetEndpointNameFormatter` (`KebabCaseEndpointNameFormatter`, `PascalCaseEndpointNameFormatter`, …). Details: [`docs/ENDPOINT-NAME-FORMATTER.md`](docs/ENDPOINT-NAME-FORMATTER.md).
 
 ## Build and test
 
@@ -159,12 +161,12 @@ Getting started and package roles are in this README. Behaviour is covered by `C
 
 - ~~Fluent `AddCrossEventBus` + `AddHandler` (subscribe on host start)~~
 - ~~Per-handler endpoint name~~
+- ~~Endpoint name formatter~~
 - Sagas / state machines
 - Job consumers
 - Batch consumers
 - Several handlers on one queue
 - Opt out of automatic subscribe
-- Endpoint name formatter
 
 Details: [`docs/TO-DO.md`](docs/TO-DO.md).
 

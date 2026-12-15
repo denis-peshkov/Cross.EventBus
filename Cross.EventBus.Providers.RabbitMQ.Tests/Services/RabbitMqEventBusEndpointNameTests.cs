@@ -92,4 +92,49 @@ public class RabbitMqEventBusEndpointNameTests
             x => x.QueueDeclare($"{nameof(TestIntegrationEvent)}.orders", true, false, false, null),
             Times.Never);
     }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task SubscribeAsync_WithFormatter_ShouldUseFormattedQueueName()
+    {
+        _bus.Dispose();
+        _bus = new RabbitMqEventBus(
+            _connection.Object,
+            _logger.Object,
+            _provider.GetRequiredService<IServiceScopeFactory>(),
+            _subsManager,
+            serviceName: "orders",
+            retryCount: 1,
+            endpointNameFormatter: new KebabCaseEndpointNameFormatter(prefix: "ordering"));
+
+        await _bus.SubscribeAsync<TestIntegrationEvent, TestIntegrationEventHandler>();
+
+        var queueName = new KebabCaseEndpointNameFormatter(prefix: "ordering")
+            .Format(nameof(TestIntegrationEvent), "orders");
+        _channel.Verify(x => x.QueueDeclare(queueName, true, false, false, null), Times.Once);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task SubscribeAsync_WithEndpointName_ShouldOverrideFormatter()
+    {
+        _bus.Dispose();
+        var formatter = new KebabCaseEndpointNameFormatter(prefix: "ordering");
+        _bus = new RabbitMqEventBus(
+            _connection.Object,
+            _logger.Object,
+            _provider.GetRequiredService<IServiceScopeFactory>(),
+            _subsManager,
+            serviceName: "orders",
+            retryCount: 1,
+            endpointNameFormatter: formatter);
+
+        const string endpointName = "explicit-queue";
+        await _bus.SubscribeAsync<TestIntegrationEvent, TestIntegrationEventHandler>(endpointName);
+
+        _channel.Verify(x => x.QueueDeclare(endpointName, true, false, false, null), Times.Once);
+        _channel.Verify(
+            x => x.QueueDeclare(formatter.Format(nameof(TestIntegrationEvent), "orders"), true, false, false, null),
+            Times.Never);
+    }
 }
