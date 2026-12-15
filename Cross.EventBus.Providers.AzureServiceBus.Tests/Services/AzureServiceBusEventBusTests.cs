@@ -43,20 +43,30 @@ public class AzureServiceBusEventBusTests
     [Category(TestCategory.UNIT)]
     public async Task SubscribeDynamicAsync_ShouldAddDynamicSubscription()
     {
-        await _bus.SubscribeDynamicAsync<TestDynamicHandler>("OrderCreated");
+        // Existing handler owns topic/processor for this event — skip AdminClient (unset in fixture).
+        _subsManager.AddSubscription<TestIntegrationEvent, TestHandler>();
 
-        _subsManager.HasSubscriptionsForEvent("OrderCreated").Should().BeTrue();
+        await _bus.SubscribeDynamicAsync<TestDynamicHandler>(nameof(TestIntegrationEvent));
+
+        _subsManager.GetHandlersForEvent(nameof(TestIntegrationEvent))
+            .Should()
+            .Contain(s => s.HandlerType == typeof(TestDynamicHandler));
     }
 
     [Test]
     [Category(TestCategory.UNIT)]
     public async Task UnsubscribeDynamicAsync_ShouldRemoveDynamicSubscription()
     {
-        await _bus.SubscribeDynamicAsync<TestDynamicHandler>("OrderCreated");
+        // Keep a typed handler so DeleteRuleAsync is skipped (AdministrationClient is unset in this fixture).
+        _subsManager.AddSubscription<TestIntegrationEvent, TestHandler>();
+        _subsManager.AddDynamicSubscription<TestDynamicHandler>(nameof(TestIntegrationEvent));
 
-        await _bus.UnsubscribeDynamicAsync<TestDynamicHandler>("OrderCreated");
+        await _bus.UnsubscribeDynamicAsync<TestDynamicHandler>(nameof(TestIntegrationEvent));
 
-        _subsManager.HasSubscriptionsForEvent("OrderCreated").Should().BeFalse();
+        _subsManager.GetHandlersForEvent(nameof(TestIntegrationEvent))
+            .Should()
+            .NotContain(s => s.HandlerType == typeof(TestDynamicHandler));
+        _subsManager.HasSubscriptionsForEvent(nameof(TestIntegrationEvent)).Should().BeTrue();
     }
 
     [Test]

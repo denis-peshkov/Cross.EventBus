@@ -91,13 +91,27 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
             context).ConfigureAwait(false);
     }
 
-    public Task SubscribeDynamicAsync<TIntegrationEventHandler>(string eventName)
+    public async Task SubscribeDynamicAsync<TIntegrationEventHandler>(string eventName)
         where TIntegrationEventHandler : IDynamicIntegrationEventHandler
     {
+        var subscriptionName = ResolveEndpointName(eventName);
+
+        // Same as typed/batch and Rabbit: first handler for this event name starts the broker consumer.
+        var isFirstHandlerForEvent = !_subsManager.HasSubscriptionsForEvent(eventName);
+        if (isFirstHandlerForEvent)
+        {
+            await CreateTopicAndSubscriptionAsync(eventName, subscriptionName).ConfigureAwait(false);
+            await EnsureSubjectRuleAsync(eventName, subscriptionName).ConfigureAwait(false);
+        }
+
         _logger.LogInformation("Subscribing to dynamic event {EventName} with {EventHandler}", eventName, typeof(TIntegrationEventHandler).Name);
 
         _subsManager.AddDynamicSubscription<TIntegrationEventHandler>(eventName);
-        return Task.CompletedTask;
+
+        if (isFirstHandlerForEvent)
+        {
+            await RegisterSubscriptionClientMessageHandlerAsync(eventName, subscriptionName).ConfigureAwait(false);
+        }
     }
 
     public async Task SubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>(string? endpointName = null)
@@ -234,6 +248,15 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         }
     }
 
+    public async Task UnsubscribeDynamicAsync<TIntegrationEventHandler>(string eventName)
+        where TIntegrationEventHandler : IDynamicIntegrationEventHandler
+    {
+        _logger.LogInformation("Unsubscribing from dynamic event {EventName}", eventName);
+
+        _subsManager.RemoveDynamicSubscription<TIntegrationEventHandler>(eventName);
+        await DeleteSubjectRuleIfNoHandlersLeftAsync(eventName).ConfigureAwait(false);
+    }
+
     public async Task UnsubscribeBatchAsync<TIntegrationEvent, TIntegrationEventHandler>()
         where TIntegrationEvent : IntegrationEvent
         where TIntegrationEventHandler : IIntegrationEventBatchHandler<TIntegrationEvent>
@@ -268,7 +291,16 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
             return;
         }
 
-        var eventName = _subsManager.GetEventKey<TIntegrationEvent>();
+        await DeleteSubjectRuleIfNoHandlersLeftAsync(_subsManager.GetEventKey<TIntegrationEvent>()).ConfigureAwait(false);
+    }
+
+    private async Task DeleteSubjectRuleIfNoHandlersLeftAsync(string eventName)
+    {
+        if (_subsManager.HasSubscriptionsForEvent(eventName))
+        {
+            return;
+        }
+
         var subscriptionName = ResolveEndpointName(eventName);
 
         try
@@ -284,15 +316,6 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         }
 
         _endpointNames.Remove(eventName);
-    }
-
-    public Task UnsubscribeDynamicAsync<TIntegrationEventHandler>(string eventName)
-        where TIntegrationEventHandler : IDynamicIntegrationEventHandler
-    {
-        _logger.LogInformation("Unsubscribing from dynamic event {EventName}", eventName);
-
-        _subsManager.RemoveDynamicSubscription<TIntegrationEventHandler>(eventName);
-        return Task.CompletedTask;
     }
 
     private async Task RegisterSubscriptionClientMessageHandlerAsync(string topicName, string subscriptionName)
