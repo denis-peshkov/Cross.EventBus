@@ -11,7 +11,7 @@
 > Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H10 M8 L1.
 
 **CodeRabbit:**
-- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H11 M8 L1.
+- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H10 M8 L1.
 
 **PR:** [#1](https://github.com/denis-peshkov/Cross.EventBus/pull/1) (`merge dev into master`).
 
@@ -22,9 +22,6 @@
 ---
 
 ## Высокий (логика / licensing / auth model)
-
-### H1. Batch ack before flush (Rabbit / ASB)
-✅ Transport completes/acks only after `ProcessEvent` succeeds; `EnqueueAsync` is awaited through flush+Handle; Polly final failure is rethrown; Rabbit `BasicNack(requeue)` / ASB `ProcessEventAsync → false` on failure.
 
 ### H2. EventBatchDispatcher shutdown / in-flight flushes
 ⬜ Disposal must stop new enqueues and await all flushes (message-limit + timer), not only `_pending`; coordinate with `_concurrency`.
