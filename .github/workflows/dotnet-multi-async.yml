@@ -226,7 +226,7 @@ jobs:
 
   # ---- Contract BREAKING → major (all five) ----
   publish-cb-contract:
-    name: 'BREAKING Contract → major Contract'
+    name: BREAKING Contract → major Contract
     needs: [changes, build]
     if: |
       always() &&
@@ -251,7 +251,7 @@ jobs:
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   publish-cb-eventbus:
-    name: 'BREAKING Contract → major EventBus'
+    name: BREAKING Contract → major EventBus
     needs: [changes, build]
     if: |
       always() &&
@@ -276,7 +276,7 @@ jobs:
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   publish-cb-rabbit:
-    name: 'BREAKING Contract → major RabbitMQ'
+    name: BREAKING Contract → major RabbitMQ
     needs: [changes, build]
     if: |
       always() &&
@@ -301,7 +301,7 @@ jobs:
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   publish-cb-azure:
-    name: 'BREAKING Contract → major Azure'
+    name: BREAKING Contract → major Azure
     needs: [changes, build]
     if: |
       always() &&
@@ -326,7 +326,7 @@ jobs:
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   publish-cb-iel:
-    name: 'BREAKING Contract → major IEL'
+    name: BREAKING Contract → major IEL
     needs: [changes, build]
     if: |
       always() &&
@@ -352,7 +352,7 @@ jobs:
 
   # ---- EventBus BREAKING (no Contract) → EventBus + leaves: minor +1 ----
   publish-eb-eventbus:
-    name: 'BREAKING EventBus → minor EventBus'
+    name: BREAKING EventBus → minor EventBus
     needs: [changes, build]
     if: |
       always() &&
@@ -377,7 +377,7 @@ jobs:
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   publish-eb-rabbit:
-    name: 'BREAKING EventBus → minor RabbitMQ'
+    name: BREAKING EventBus → minor RabbitMQ
     needs: [changes, build]
     if: |
       always() &&
@@ -402,7 +402,7 @@ jobs:
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   publish-eb-azure:
-    name: 'BREAKING EventBus → minor Azure'
+    name: BREAKING EventBus → minor Azure
     needs: [changes, build]
     if: |
       always() &&
@@ -427,7 +427,7 @@ jobs:
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   publish-eb-iel:
-    name: 'BREAKING EventBus → minor IEL'
+    name: BREAKING EventBus → minor IEL
     needs: [changes, build]
     if: |
       always() &&

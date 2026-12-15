@@ -23,6 +23,7 @@ on:
 
 jobs:
   build:
+    name: Build and test
     permissions: # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#defining-access-for-the-github_token-scopes
       contents: write
       id-token: write
