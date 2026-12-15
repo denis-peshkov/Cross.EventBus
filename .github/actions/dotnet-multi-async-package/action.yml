@@ -19,6 +19,9 @@ inputs:
   artifact_name:
     required: true
     description: build job artifact name with bin/Release and nuspec
+  sibling_corridor:
+    required: true
+    description: 'SemVer corridor for Cross.EventBus* sibling deps in nuspec, e.g. [1.0.0,2.0.0)'
 
 runs:
   using: composite
@@ -55,8 +58,14 @@ runs:
           release_branches: master
           dry_run: true
 
+      # Fill nuspec <dependencies> from external PackageReference in csproj (committed nuspecs stay empty of siblings).
       - name: Update nuspec dependencies
         uses: denis-peshkov/update-nuspec-action@v3
+
+      # Must run after update-nuspec — that step rewrites deps from csproj and would drop ProjectReference siblings.
+      - name: Inject sibling nuspec dependency corridors
+        shell: bash
+        run: bash .github/workflows/scripts/inject-sibling-nuspec-deps.sh "${{ inputs.sibling_corridor }}"
 
       - name: Nuget Pack
         shell: bash

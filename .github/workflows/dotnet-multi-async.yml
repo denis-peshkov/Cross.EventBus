@@ -93,6 +93,9 @@ jobs:
       contents: read
     needs: changes
     runs-on: ubuntu-22.04 # ubuntu-latest
+    # Corridor for pack jobs: inject siblings into nuspec after update-nuspec (not needed for restore/build).
+    outputs:
+      sibling_corridor: ${{ steps.local_feed.outputs.corridor }}
     env:
       QUALITY_GATE_WAIT: ${{ github.event_name == 'pull_request' }}
       ASSEMBLY_DESCRIPTION: 'Cross.EventBus integration-event bus for .NET. Facade plus RabbitMQ and Azure transports. See nuget.org/packages/Cross.EventBus'
@@ -100,7 +103,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # Disabling shallow clones is recommended for improving the relevancy of reporting
-          fetch-tags: true # Contract/v* tags drive corridor major for local feed
+          fetch-tags: true # Contract/v* tags drive sibling corridor major for pack inject
           # Avoid persisting GITHUB_TOKEN so tag push can authenticate as TAGTOKEN (admin ruleset bypass).
           persist-credentials: false
 
@@ -128,8 +131,8 @@ jobs:
         uses: gittools/actions/gitversion/execute@v4.7.0
         # defaults to configFilePath: GitVersion.yml (useConfigFile removed in v3+/v4)
 
-      # Sibling corridor for config.nuspec inject = Contract major from tags (+1 if breaking_contract).
-      # Solution uses ProjectReference only; corridors are not in csproj — written into nuspec on pack (CI working tree only).
+      # Sibling corridor for pack inject = Contract major from tags (+1 if breaking_contract).
+      # Passed to dotnet-multi-async-package (inject runs there after update-nuspec). Not used for restore/build.
       - name: Compute sibling package corridor
         id: local_feed
         env:
@@ -163,16 +166,7 @@ jobs:
           next_major=$((major + 1))
           corridor="[${local_ver},${next_major}.0.0)"
           echo "Contract tag major=${current_major} → local_ver=${local_ver} corridor=${corridor}"
-          echo "local_ver=${local_ver}" >> "$GITHUB_OUTPUT"
           echo "corridor=${corridor}" >> "$GITHUB_OUTPUT"
-
-      # Fill nuspec <dependencies> from external PackageReference in csproj (committed nuspecs stay empty of siblings).
-      - name: Update nuspec dependencies
-        uses: denis-peshkov/update-nuspec-action@v3
-
-      # ProjectReference siblings → NuGet version corridors only in config.nuspec (GitHub pack; not committed).
-      - name: Inject sibling nuspec dependency corridors
-        run: bash .github/workflows/scripts/inject-sibling-nuspec-deps.sh "${{ steps.local_feed.outputs.corridor }}"
 
       # ProjectReference graph — no local artifacts/nuget bootstrap required.
       - name: Restore dependencies
@@ -222,14 +216,7 @@ jobs:
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
-      # Fill nuspec <dependencies> from external PackageReference in csproj (committed nuspecs stay empty of siblings).
-      - name: Update nuspec dependencies
-        uses: denis-peshkov/update-nuspec-action@v3
-
-      # ProjectReference siblings → NuGet version corridors only in config.nuspec (GitHub pack; not committed).
-      - name: Inject sibling nuspec dependency corridors
-        run: bash .github/workflows/scripts/inject-sibling-nuspec-deps.sh "${{ steps.local_feed.outputs.corridor }}"
-
+      # Pack jobs re-run update-nuspec + sibling inject on the runner; artifact only needs binaries (+ nuspec as baseline).
       - uses: actions/upload-artifact@v4
         with:
           name: build-binaries
@@ -262,6 +249,7 @@ jobs:
           tag_prefix: Cross.EventBus.Contract/v
           bump: major
           artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   publish-cb-eventbus:
     name: 'BREAKING Contract → major EventBus'
@@ -286,6 +274,7 @@ jobs:
           tag_prefix: Cross.EventBus/v
           bump: major
           artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   publish-cb-rabbit:
     name: 'BREAKING Contract → major RabbitMQ'
@@ -310,6 +299,7 @@ jobs:
           tag_prefix: Cross.EventBus.Providers.RabbitMQ/v
           bump: major
           artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   publish-cb-azure:
     name: 'BREAKING Contract → major Azure'
@@ -334,6 +324,7 @@ jobs:
           tag_prefix: Cross.EventBus.Providers.AzureServiceBus/v
           bump: major
           artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   publish-cb-iel:
     name: 'BREAKING Contract → major IEL'
@@ -358,6 +349,7 @@ jobs:
           tag_prefix: Cross.EventBus.IntegrationEventLog/v
           bump: major
           artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   # ---- EventBus BREAKING (no Contract) → EventBus + leaves: minor +1 ----
   publish-eb-eventbus:
@@ -383,6 +375,7 @@ jobs:
           tag_prefix: Cross.EventBus/v
           bump: minor
           artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   publish-eb-rabbit:
     name: 'BREAKING EventBus → minor RabbitMQ'
@@ -407,6 +400,7 @@ jobs:
           tag_prefix: Cross.EventBus.Providers.RabbitMQ/v
           bump: minor
           artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   publish-eb-azure:
     name: 'BREAKING EventBus → minor Azure'
@@ -431,6 +425,7 @@ jobs:
           tag_prefix: Cross.EventBus.Providers.AzureServiceBus/v
           bump: minor
           artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   publish-eb-iel:
     name: 'BREAKING EventBus → minor IEL'
@@ -455,6 +450,7 @@ jobs:
           tag_prefix: Cross.EventBus.IntegrationEventLog/v
           bump: minor
           artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   # ---- Leaves (path changed): patch; excluded when contract/eventbus breaking ----
   # breaking_leaf (BREAKING.md without Contract/EventBus paths) → also patch on that leaf.
@@ -483,6 +479,7 @@ jobs:
           tag_prefix: Cross.EventBus.Providers.RabbitMQ/v
           bump: patch
           artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   publish-azure:
     name: Publish Azure (leaf)
@@ -509,6 +506,7 @@ jobs:
           tag_prefix: Cross.EventBus.Providers.AzureServiceBus/v
           bump: patch
           artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   publish-iel:
     name: Publish IEL (leaf)
@@ -535,6 +533,7 @@ jobs:
           tag_prefix: Cross.EventBus.IntegrationEventLog/v
           bump: patch
           artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   # ---- Non-breaking Contract / EventBus only ----
   publish-contract-patch:
@@ -561,6 +560,7 @@ jobs:
           tag_prefix: Cross.EventBus.Contract/v
           bump: patch
           artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
 
   publish-eventbus-patch:
     name: Publish EventBus (patch)
@@ -587,3 +587,4 @@ jobs:
           tag_prefix: Cross.EventBus/v
           bump: patch
           artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}

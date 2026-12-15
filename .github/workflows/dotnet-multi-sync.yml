@@ -120,7 +120,7 @@ jobs:
       - name: Update nuspec dependencies
         uses: denis-peshkov/update-nuspec-action@v3
 
-      # ProjectReference siblings → NuGet version corridors only in config.nuspec (GitHub pack; not committed).
+      # Must run after update-nuspec — that step rewrites deps from csproj and would drop ProjectReference siblings.
       - name: Inject sibling nuspec dependency corridors
         env:
           SEM_VER: ${{ env.semVer }}
