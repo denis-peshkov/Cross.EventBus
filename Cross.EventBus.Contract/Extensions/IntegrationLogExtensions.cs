@@ -4,6 +4,9 @@ public static class IntegrationLogExtensions
 {
     private static int MaxSizeInBytes => 200 * 1024;
 
+    /// <summary>Sentinel when payload size cannot be computed; full event body is omitted from the log context.</summary>
+    internal const int UnknownSize = -1;
+
     public static void IntegrationLogTrace(this ILogger logger, IntegrationEvent ev, [StringSyntax("CompositeFormat"), NotNull] string? message, params object?[] args)
     {
         logger.IntegrationLog(ev, LogLevel.Trace, null, message, args);
@@ -72,10 +75,15 @@ public static class IntegrationLogExtensions
 
     private static void IntegrationLog(this ILogger logger, IntegrationEvent ev, LogLevel logLevel, Exception? ex, [StringSyntax("CompositeFormat"), NotNull] string? message, params object?[] args)
     {
+        if (!logger.IsEnabled(logLevel))
+        {
+            return;
+        }
+
         var size = GetObjectSize(ev);
 
         using var _0 = LogContext.PushProperty("IntegrationEventSize", size);
-        using var _1 = LogContext.PushProperty("IntegrationEvent", size > MaxSizeInBytes ? null : ev);
+        using var _1 = LogContext.PushProperty("IntegrationEvent", ShouldOmitEventBody(size) ? null : ev);
         using var _2 = LogContext.PushProperty("IntegrationEventType", ev.GetType().Name);
         using var _3 = LogContext.PushProperty("IntegrationEventId", ev.Id);
 
@@ -83,15 +91,22 @@ public static class IntegrationLogExtensions
         logger.Log(logLevel, ex, message, args);
     }
 
+    private static bool ShouldOmitEventBody(int size)
+        => size < 0 || size > MaxSizeInBytes;
+
     private static int GetObjectSize(object obj)
     {
-        var jsonString = JsonSerializer.Serialize(obj);
-        var array = Encoding.UTF8.GetBytes(jsonString);
-        return array.Length;
+        try
+        {
+            var jsonString = JsonSerializer.Serialize(obj);
+            return Encoding.UTF8.GetByteCount(jsonString);
+        }
+        catch (Exception)
+        {
+            // Do not let logging helpers replace the caller's exception / swallow the original log line.
+            return UnknownSize;
+        }
     }
-
-// ----------------------
-
 
     public static void IntegrationLog(this ILogger logger, string eventName, string serviceName, LogLevel logLevel, [StringSyntax("CompositeFormat"), NotNull] string? message, params object?[] args)
     {
@@ -100,6 +115,11 @@ public static class IntegrationLogExtensions
 
     public static void IntegrationLog(this ILogger logger, string eventName, string serviceName, LogLevel logLevel, Exception? ex, [StringSyntax("CompositeFormat"), NotNull] string? message, params object?[] args)
     {
+        if (!logger.IsEnabled(logLevel))
+        {
+            return;
+        }
+
         using var _1 = LogContext.PushProperty("IntegrationEventType", eventName);
         using var _3 = LogContext.PushProperty("IntegrationEventQueue", eventName + "." + serviceName);
 

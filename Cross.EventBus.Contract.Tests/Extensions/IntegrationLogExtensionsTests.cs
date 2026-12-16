@@ -81,6 +81,43 @@ public class IntegrationLogExtensionsTests
 
     [Test]
     [Category(TestCategory.UNIT)]
+    public void IntegrationLog_ShouldNotCallLogger_WhenLevelDisabled()
+    {
+        _logger.Setup(x => x.IsEnabled(LogLevel.Debug)).Returns(false);
+
+        _logger.Object.IntegrationLogDebug(_integrationEvent, "should not log");
+
+        _logger.Verify(
+            x => x.Log(
+                It.IsAny<LogLevel>(),
+                It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(),
+                It.IsAny<Exception>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Never);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void IntegrationLog_ShouldStillLog_WhenEventSerializationFails()
+    {
+        var unserializable = new UnserializableIntegrationEvent();
+
+        var act = () => _logger.Object.IntegrationLogInformation(unserializable, "still logged {Arg}", 1);
+
+        act.Should().NotThrow();
+        _logger.Verify(
+            x => x.Log(
+                LogLevel.Information,
+                It.IsAny<EventId>(),
+                It.IsAny<It.IsAnyType>(),
+                It.IsAny<Exception>(),
+                It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+            Times.Once);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
     public void PrivateIntegrationLog_WithoutException_ShouldForward()
     {
         var method = typeof(IntegrationLogExtensions)
