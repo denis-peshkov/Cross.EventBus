@@ -8,7 +8,8 @@ alwaysApply: true
 ## SemVer source (GitVersion + per-package)
 
 - Job **Test**: restore + `dotnet test` (сам соберёт) + Sonar; отдаёт `version_floor` = GitVersion `MajorMinorPatch` и sibling corridor. Отдельного solution Build и binary artifact нет.
-- **Pack composite**: floor → per-package bump по тегам `PackageId/v*` (tier major/minor/patch ниже), итог **≥ floor**; нет тегов → **ровно floor**; затем `dotnet build` пакета с этой SemVer → `nuget pack` / tag / push.
+- Каждый `publish-*` — **reusable workflow** `dotnet-multi-async-package.yml` (отдельные job-блоки в UI): **Resolve version** → **Build and pack** → **Tag and NuGet push**.
+- SemVer: floor → per-package bump по тегам `PackageId/v*` (tier major/minor/patch ниже), итог **≥ floor**; нет тегов → **ровно floor**.
 - Репо-тег `v*` multi-async **не** создаёт (только per-package tags).
 
 ## Sibling dependencies
