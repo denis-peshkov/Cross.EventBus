@@ -8,10 +8,10 @@
 >
 > **Предыдущий план:** —
 >
-> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H0 M3 L0.
+> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H0 M2 L0.
 
 **CodeRabbit:**
-- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H0 M3 L0.
+- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H0 M2 L0.
 
 **PR:** [#1](https://github.com/denis-peshkov/Cross.EventBus/pull/1) (`merge dev into master`).
 
@@ -32,9 +32,6 @@
 
 ### M8. AddCrossEventBus IConfiguration lookup
 ⬜ Prefer the last matching `IConfiguration` registration (override-friendly).
-
-### M9. ASB health-check control test
-⬜ Positive control: `UseAzureServiceBus` with health enabled registers `HealthCheckService`.
 
 ---
 
@@ -77,6 +74,7 @@
 
 | # | Суть |
 |---|---|
+| ✅ #M9 ASB health-check control test | Positive control: default `UseAzureServiceBus()` registers `HealthCheckService` + `eventbus-azureservicebus-check` |
 | ✅ #M7 GenericTypeExtensions arity guard | dismissed: real CLR generic `Type.Name` always has `` `N``; guard for missing backtick is over-defensive, not a production path |
 | ✅ #M5 PascalCase formatter internal casing | dismissed: after first uppercased char of a split part, `ToLowerInvariant` is intentional PascalCase normalization (`order-IDs` → `OrderIds`); preserving acronyms not a goal |
 | ✅ #H10 Packaged nuspec dependency groups | dismissed: empty `<dependencies>` in git is intentional; CI pack fills via `update-nuspec-action` + `inject-sibling-nuspec-deps.sh` |
@@ -140,5 +138,5 @@
 
 ## Приоритет фиксов
 
-1. **M3, M8–M9**.
+1. **M3, M8**.
 2. Product backlog вне дельты → [`TO-DO.md`](TO-DO.md).
