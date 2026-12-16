@@ -80,8 +80,14 @@
 - Topology на **consumer** (первый `Subscribe*`): ASB topic+subscription+subject rule; Rabbit exchange+queue+bind. Отдельного provision job в библиотеке нет.
 - ASB `PublishAsync` **не** создаёт topic (в отличие от Rabbit `ExchangeDeclare` на publish): у publisher часто только Send, не manage; topic без subscription всё равно дропает сообщение; topology уже поднимает Subscribe / внешний IaC. Опциональный ensure-on-publish / admin «некуда» — не паритет с Rabbit `BasicReturn`, только явный opt-in позже.
 - Rabbit (`mandatory` + `BasicReturn` + confirms → throw): страховка unroutable; у ASB эквивалента на `Send` нет — silent drop на стороне брокера без сигнала publisher’у.
-- #H5 Publish enrich: HTTP `RequestServices` или ambient `IScopeServiceProviderAccessor` (consume уже ставит `ScopeServiceProviderAccessorContext`); без этого — throw, не пустой `CreateScope`. Worker/job без HTTP обязан обернуть publish в тот же ambient context.
-- Single consume: `IIntegrationEventHandlerBehavior` / `HeadersContextEventHandlerBehavior` → metadata в `IHeadersContextAccessor` (зеркало publish enrich). Batch: behaviors не вызываются, только `event.Metadata`.
+- **`IHeadersContextAccessor`** = контекст **одного** HTTP-запроса (middleware, считаем валидным). Не данные события и не «контекст батча».
+- **Publish** разрывает HTTP-цепочку: `HeadersContextEventEnricher` пишет accessor → `event.Metadata` (`WithHeadersContextMetadata`). Если `CorrelationId == default` — headers metadata не пишутся.
+- **Publish enrich scope (#H5):** singleton `IEventBus` берёт provider так — (1) HTTP `RequestServices`, (2) ambient `IScopeServiceProviderAccessor` / `ScopeServiceProviderAccessorContext`, (3) иначе **throw**. Запрещён пустой `CreateScope()` внутри bus (тихо терял бы headers).
+- **Job / BG без HTTP:** приложение само создаёт scope, **заполняет** `IHeadersContextAccessor`, оборачивает `ScopeServiceProviderAccessorContext`, затем `PublishAsync`. Ambient только указывает scope; содержимое accessor — ответственность job (унаследовать от триггера или явный system/correlation).
+- **Single-message consume:** `ProcessEventHandlerBehaviours` → `IIntegrationEventHandlerBehavior` (из коробки `HeadersContextEventHandlerBehavior`) восстанавливает metadata → accessor в **per-message** DI scope (+ ambient на этом scope для republish). Логика restore живёт в behavior, не в extension. ASB — тот же вызов behaviors, что Rabbit.
+- **Batch ≠ headers:** batch = частота/размер flush (bulk). Один flush-scope **не** представляет N входящих контекстов; auto-restore accessor / behaviors на batch **не** вызываются. Контекст — **тело события** + **`e.Metadata`** (correlation/user никуда не делись).
+- **Batch flush:** только DI scope для handler; **без** `ScopeServiceProviderAccessorContext` (не publish-enrich path).
+- **Publish из batch handler** — не целевой сценарий; предпочтительно не паблишить. Если нужно — как job (scope + fill headers + ambient); иначе enrich throw / пустые headers. «Хидеры из консьюма батча» сами не появятся.
 
 ---
 
@@ -89,9 +95,9 @@
 
 | # | Суть |
 |---|---|
-| ✅ #H5 EventBusService enrich scope | Publish enrichers from HTTP `RequestServices` or ambient `IScopeServiceProviderAccessor` (consume/worker); never empty `CreateScope` — throw if neither |
-| ✅ #H5.1 Batch flush no ambient | Dismissed ambient on batch flush: batch is bulk ingest, not publish enrich; outbound publish (if any) must wrap like a job |
-| ✅ #H5.2 Headers restore single only | Single: `HeadersContextEventHandlerBehavior` via `ProcessEventHandlerBehaviours`; batch: no behaviors / use `event.Metadata` |
+| ✅ #H5 EventBusService enrich scope | Publish enrich: HTTP `RequestServices` or ambient `ScopeServiceProviderAccessorContext`; never empty `CreateScope` — throw if neither; job fills accessor + ambient |
+| ✅ #H5.1 Batch flush no ambient | No `ScopeServiceProviderAccessorContext` on batch flush; bulk ingest only; outbound publish (if any) wraps like a job |
+| ✅ #H5.2 Headers restore single only | Single: `HeadersContextEventHandlerBehavior` via `ProcessEventHandlerBehaviours` (logic in behavior); batch: no behaviors — body + `e.Metadata`; ASB parity with Rabbit |
 | ✅ #H7.4 ASB subscribe sync | `SemaphoreSlim` around subscribe/unsubscribe/dispose; endpoint override first-wins; StartProcessing only on first handler (align Rabbit H7.4) |
 | ✅ #H7.4 Rabbit consume start / endpoint races | `SemaphoreSlim` (as ASB) around subscribe topology; BasicConsume only on first handler; endpoint first-wins; close channel on event removed |
 | ✅ #H7.3 Rabbit health check credentials | Health check amqp URI uses same host/user/password as `ConnectionFactory` (escaped); not host-only guest probe |
@@ -134,7 +140,7 @@
 
 - Приложение публикует/подписывается только через facade `Cross.EventBus` (`IEventBus`), не через provider types.
 - Default endpoint naming: `{EventName}.{SubscriptionClientName}`; optional per-handler override and `SetEndpointNameFormatter`.
-- Batch: один endpoint, in-process accumulate; одиночные `AddHandler` не ломаются.
+- Batch: один endpoint, in-process accumulate; одиночные `AddHandler` не ломаются; inbound headers через `Metadata`, не accessor (см. Принято).
 - Consumer breaking — только `docs/BREAKING.md` (пока нет published from→to; первый релиз).
 - Library async path соблюдает CA2007; topic/exchange naming — backlog (`TO-DO`).
 
