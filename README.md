@@ -136,6 +136,77 @@ Optional endpoint name sets the RabbitMQ queue / Azure Service Bus subscription 
 
 Implement `IIntegrationEventBatchHandler<TEvent>` and register with `AddBatchHandler`. Options: `MessageLimit`, `TimeLimit`, `ConcurrencyLimit` (parallel flushes per handler/group, default `1`), optional `GroupBy` (typed overload). Events accumulate in-process per handler/group; the transport still uses one endpoint. Single-message `AddHandler` subscriptions are unchanged.
 
+### Headers context and publishing outside HTTP
+
+#### What `IHeadersContextAccessor` is for
+
+`IHeadersContextAccessor` holds fields that belong to the **current HTTP request** (correlation id, system id, business id, language, currency, user id, access token, user-agent kind, …). In the HTTP pipeline those values are filled by middleware and treated as **already validated** — code that reads the accessor can assume they describe the active request.
+
+When you publish an integration event you **break the HTTP chain**: the consumer process has no `HttpContext` and would not see those values. To keep the context across the bus:
+
+1. On **publish**, `HeadersContextEventEnricher` copies `IHeadersContextAccessor` into the event **metadata**.
+2. On **consume**, `HeadersContextEventHandlerBehavior` reads metadata and restores `IHeadersContextAccessor` for the handler.
+
+Restore must happen inside a **separate DI scope per message**. Concurrent consumers must not share one accessor instance — otherwise they overwrite each other’s headers.
+
+#### Where publish takes the accessor from
+
+`IEventBus` (`EventBusService`) is a singleton. It must not resolve scoped enrichers / `IHeadersContextAccessor` from the root provider, and it must not call `CreateScope()` with an empty accessor (that would silently publish without real headers). Enrichment resolves the provider in this order:
+
+1. **HTTP** — `HttpContext.RequestServices` (middleware already filled `IHeadersContextAccessor`).
+2. **Ambient** — `IScopeServiceProviderAccessor` set via `ScopeServiceProviderAccessorContext` (consume already wraps each message this way; jobs/workers must do the same).
+3. Otherwise — **throw**.
+
+Ambient alone only points enrichers at a scope. It does **not** fill `IHeadersContextAccessor`. Someone must put correct values into that scope’s accessor before publish.
+
+If `CorrelationId` is still `default`, `WithHeadersContextMetadata` writes **no** headers metadata (the event goes out without that context).
+
+#### Jobs and background services
+
+A job / hosted service has no HTTP request and nothing fills `IHeadersContextAccessor` for you. The job owns the unit of work: create a scope, fill the accessor for that work, wrap with ambient context, then publish.
+
+```csharp
+using Cross.DependencyInjection; // IScopeServiceProviderAccessor, ScopeServiceProviderAccessorContext
+using Cross.EventBus.Integrations;
+using Microsoft.Extensions.DependencyInjection;
+
+public sealed class SomeBackgroundJob
+{
+    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly IEventBus _eventBus;
+
+    public SomeBackgroundJob(IServiceScopeFactory scopeFactory, IEventBus eventBus)
+    {
+        _scopeFactory = scopeFactory;
+        _eventBus = eventBus;
+    }
+
+    public async Task RunAsync(CancellationToken cancellationToken)
+    {
+        using var scope = _scopeFactory.CreateScope();
+
+        var headers = scope.ServiceProvider.GetRequiredService<IHeadersContextAccessor>();
+        headers.CorrelationId = Guid.NewGuid(); // or copy from the job trigger
+        headers.SystemId = 1;                   // system / config identity
+        // headers.UserId = ...;                // only when this work has a real user
+
+        using (new ScopeServiceProviderAccessorContext(scope.ServiceProvider))
+        {
+            var integrationEvent = new MyIntegrationEvent(/* ... */);
+            await _eventBus.PublishAsync(integrationEvent);
+        }
+    }
+}
+```
+
+Rules:
+
+- Resolve `IHeadersContextAccessor` from the **scope**, not from the root provider.
+- `IEventBus` may stay a singleton injection; enrichment uses the ambient scope at publish time.
+- If the job was started from an HTTP request or a previous event, **copy** known header values into the job scope instead of inventing a blank system context.
+- For cron / scheduled / pure system work: set a new `CorrelationId`, a system `SystemId`, and leave user fields empty (or set a service identity if your policy requires it).
+- If a handler already runs under consume’s ambient scope and publishes again, headers are already restored — no extra wrap is needed for that republish.
+
 Publish through `IEventBus` (`Cross.EventBus.Integrations`). Tests can call `AddCrossEventBus(configuration, configure)` when configuration is not already a singleton on the collection.
 
 Configuration keys (`EventBusConst` in `Cross.EventBus.Contract`):
