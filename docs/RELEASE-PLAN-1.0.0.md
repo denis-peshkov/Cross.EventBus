@@ -85,7 +85,7 @@
 - ASB topic/Subject = полное `type.Name` (как Rabbit), не короткое имя без `IntegrationEvent` — breaking для ранних ASB topology с короткими topic до первого public tag.
 - Topology на **consumer** (первый `Subscribe*`): ASB topic+subscription+subject rule; Rabbit exchange+queue+bind. Отдельного provision job в библиотеке нет.
 - ASB `PublishAsync` **не** создаёт topic (в отличие от Rabbit `ExchangeDeclare` на publish): у publisher часто только Send, не manage; topic без subscription всё равно дропает сообщение; topology уже поднимает Subscribe / внешний IaC. Опциональный ensure-on-publish / admin «некуда» — не паритет с Rabbit `BasicReturn`, только явный opt-in позже.
-- Rabbit H7.2 (`mandatory` + `BasicReturn` + confirms → throw): страховка unroutable; ASB эквивалента на `Send` нет — silent drop на стороне брокера без сигнала publisher’у.
+- Rabbit (`mandatory` + `BasicReturn` + confirms → throw): страховка unroutable; у ASB эквивалента на `Send` нет — silent drop на стороне брокера без сигнала publisher’у.
 
 ---
 
@@ -93,20 +93,20 @@
 
 | # | Суть |
 |---|---|
-| ✅ ASB subscribe sync (align Rabbit H7.4) | `SemaphoreSlim` around subscribe/unsubscribe/dispose; endpoint override first-wins; StartProcessing only on first handler |
-| ✅ H7.4 Rabbit consume start / endpoint races | `SemaphoreSlim` (as ASB) around subscribe topology; BasicConsume only on first handler; endpoint first-wins; close channel on event removed |
-| ✅ H7.2 Rabbit PublishAsync unroutable | ConfirmSelect + BasicReturn on publish channel; WaitForConfirmsOrDie; throw when mandatory return |
-| ✅ H7.1 Rabbit remove throw-fake-exception | Dropped production payload sentinel; nack path covered via throwing handler test |
+| ✅ #H7.4 ASB subscribe sync | `SemaphoreSlim` around subscribe/unsubscribe/dispose; endpoint override first-wins; StartProcessing only on first handler (align Rabbit H7.4) |
+| ✅ #H7.4 Rabbit consume start / endpoint races | `SemaphoreSlim` (as ASB) around subscribe topology; BasicConsume only on first handler; endpoint first-wins; close channel on event removed |
+| ✅ #H7.2 Rabbit PublishAsync unroutable | ConfirmSelect + BasicReturn on publish channel; WaitForConfirmsOrDie; throw when mandatory return |
+| ✅ #H7.1 Rabbit remove throw-fake-exception | Dropped production payload sentinel; nack path covered via throwing handler test |
 | ✅ #M10 ASB broker test seam | `IAzureServiceBusBroker` + processor façade; Publish/Subscribe unit tests assert Send/topology/StartProcessing (full type.Name) |
 | ✅ #M6 KebabCase duplicate separators | Do not append `-` on uppercase when the last emitted char is already a separator |
 | ✅ #L1 IntegrationEvent XML remarks | Public `IntegrationEvent` remarks translated to English (`summary` + past-tense / cross-service side effects) |
-| ✅ ASB event naming = Rabbit (H6.7) | Topic/Subject/subscription key = `type.Name` / `GetEventKey`; removed `IntegrationEvent` strip/append; dropped `AzureServiceBusConst` |
-| ✅ ASB sender cache concurrency (H6.6) | `ConcurrentDictionary` + `AddOrUpdate` for `ServiceBusSender` (recreate when closed) |
-| ✅ ASB dispose drain before Clear (H6.5) | `StopProcessingAsync` + `CloseAsync` on processors, then `_subsManager.Clear()` |
-| ✅ ASB SubscribeDynamic starts processor (H6.4) | Dynamic subscribe: topic + subject rule + in-memory handler, then `StartProcessingAsync` on first handler for event name; unsubscribe deletes rule when none remain |
-| ✅ ASB DeleteRule after last handler (H6.3) | `DeleteRuleAsync` / clear endpoint name only when no typed/batch/dynamic handlers remain for the event |
-| ✅ ASB subscribe order (H6.2) | Topic + subject rule + in-memory handler before `StartProcessingAsync` (typed, batch, dynamic) |
-| ✅ ASB message settle (H6.1) | Complete only when `ProcessEventAsync` returns true; `AbandonMessageAsync` on failure so broker redelivers immediately |
+| ✅ #H6.7 ASB event naming = Rabbit | Topic/Subject/subscription key = `type.Name` / `GetEventKey`; removed `IntegrationEvent` strip/append; dropped `AzureServiceBusConst` |
+| ✅ #H6.6 ASB sender cache concurrency | `ConcurrentDictionary` + `AddOrUpdate` for `ServiceBusSender` (recreate when closed) |
+| ✅ #H6.5 ASB dispose drain before Clear | `StopProcessingAsync` + `CloseAsync` on processors, then `_subsManager.Clear()` |
+| ✅ #H6.4 ASB SubscribeDynamic starts processor | Dynamic subscribe: topic + subject rule + in-memory handler, then `StartProcessingAsync` on first handler for event name; unsubscribe deletes rule when none remain |
+| ✅ #H6.3 ASB DeleteRule after last handler | `DeleteRuleAsync` / clear endpoint name only when no typed/batch/dynamic handlers remain for the event |
+| ✅ #H6.2 ASB subscribe order | Topic + subject rule + in-memory handler before `StartProcessingAsync` (typed, batch, dynamic) |
+| ✅ #H6.1 ASB message settle | Complete only when `ProcessEventAsync` returns true; `AbandonMessageAsync` on failure so broker redelivers immediately |
 | ✅ #H4 HeadersContext Parse on bad metadata | dismissed: Parse throw on malformed UserId/SystemId is intentional; silent default worse; behavior try/catch logs and continues |
 | ✅ #H3 Batch bucket / GroupBy lifecycle | Idle buckets reclaimed after flush; cancellation registrations disposed on complete; key stays handler\|event\|group (options not in key — see Принято) |
 | ✅ #H2 EventBatchDispatcher shutdown | Dispose awaits in-flight flushes (message-limit + timer), not only leftover `_pending`; `_concurrency` disposed after drain; new enqueue rejected |
