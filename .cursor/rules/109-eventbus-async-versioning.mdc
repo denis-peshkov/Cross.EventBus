@@ -15,6 +15,7 @@ alwaysApply: true
 
 - Между пакетами `Cross.EventBus*` в solution — **только** `ProjectReference` (локально и в CI build/test).
 - SemVer-коридор sibling (`[x.0.0,y.0.0)`) **не** в csproj: только в `config.nuspec` при pack на GitHub (`inject-sibling-nuspec-deps.sh` после `update-nuspec-action`).
+- Коридор major = `max(Contract tag major [+1 если breaking_contract], major(version_floor))` → `[M.0.0, M+1.0.0)`. Без учёта floor при отсутствии `Contract/v*` получался `[0.0.0,1.0.0)` при пакетах `1.x` — неверно.
 - Не требовать bootstrap `./artifacts/nuget` для `dotnet build` / `dotnet test`.
 
 ## Breaking — не независимые флаги, а взаимоисключающая цепочка

@@ -134,41 +134,55 @@ jobs:
         uses: gittools/actions/gitversion/execute@v4.7.0
         # defaults to configFilePath: GitVersion.yml (useConfigFile removed in v3+/v4)
 
-      # Sibling corridor for pack inject = Contract major from tags (+1 if breaking_contract).
-      # Passed to dotnet-multi-async-package (inject runs there after update-nuspec). Not used for restore/build.
+      # Sibling corridor for pack inject = max(Contract tag major, version_floor major); +1 on tag major if breaking_contract.
+      # Floor matters when Contract/v* tags are missing but packages publish at GitVersion (>= floor).
+      # Passed to dotnet-multi-async-package (inject runs there after update-nuspec). Not used for restore/test.
       - name: Compute sibling package corridor
         id: local_feed
         env:
           BREAKING_CONTRACT: ${{ needs.changes.outputs.breaking_contract }}
           BREAKING_EVENTBUS: ${{ needs.changes.outputs.breaking_eventbus }}
           BREAKING_LEAF: ${{ needs.changes.outputs.breaking_leaf }}
+          VERSION_FLOOR: ${{ steps.gitversion.outputs.majorMinorPatch }}
         run: |
           set -euo pipefail
 
-          echo "breaking_contract=${BREAKING_CONTRACT} breaking_eventbus=${BREAKING_EVENTBUS} breaking_leaf=${BREAKING_LEAF}"
+          echo "breaking_contract=${BREAKING_CONTRACT} breaking_eventbus=${BREAKING_EVENTBUS} breaking_leaf=${BREAKING_LEAF} version_floor=${VERSION_FLOOR}"
 
           git fetch --tags --force origin 2>/dev/null || git fetch --tags --force || true
 
           # Highest major among Cross.EventBus.Contract/vM.m.p tags (default 0 when none).
-          current_major="$(
+          tag_major="$(
             git tag -l 'Cross.EventBus.Contract/v*' \
               | sed -n 's|^Cross\.EventBus\.Contract/v\([0-9][0-9]*\)\..*$|\1|p' \
               | sort -n \
               | tail -n1
           )"
-          current_major="${current_major:-0}"
+          tag_major="${tag_major:-0}"
 
-          # Only Contract BREAKING opens the next major corridor for sibling deps in packed nuspec.
+          floor="${VERSION_FLOOR#v}"
+          floor="${floor%%-*}"
+          floor="${floor%%+*}"
+          floor_major="${floor%%.*}"
+          floor_major="${floor_major:-0}"
+
+          # Only Contract BREAKING opens the next major corridor from the tag baseline.
           if [[ "${BREAKING_CONTRACT}" == "true" ]]; then
-            major=$((current_major + 1))
+            major=$((tag_major + 1))
           else
-            major="${current_major}"
+            major="${tag_major}"
+          fi
+
+          # Never below GitVersion floor major — otherwise first publish (no Contract tags) injects [0.0.0,1.0.0)
+          # while packages ship at 1.x and NuGet excludes 1.0.0 from that range.
+          if (( major < floor_major )); then
+            major="${floor_major}"
           fi
 
           local_ver="${major}.0.0"
           next_major=$((major + 1))
           corridor="[${local_ver},${next_major}.0.0)"
-          echo "Contract tag major=${current_major} → local_ver=${local_ver} corridor=${corridor}"
+          echo "tag_major=${tag_major} floor_major=${floor_major} → corridor=${corridor}"
           echo "corridor=${corridor}" >> "$GITHUB_OUTPUT"
 
       # ProjectReference graph — no local artifacts/nuget bootstrap required.
