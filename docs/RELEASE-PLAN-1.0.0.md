@@ -27,7 +27,7 @@
 ⬜ Singleton facade resolves enrichers / `IHeadersContextAccessor` from root — validate Cross.Headers lifetime; if scoped, resolve per publish scope.
 
 ### H7. RabbitMQ publish / consume reliability
-⬜ Health check must use app credentials; typed/batch `_endpointNames` + consume start races.
+⬜ Health check must use app credentials.
 
 ### H8. IntegrationEventLog recovery / discovery
 ⬜ Event-type discovery by `IntegrationEvent` suffix misses valid subclasses; `ResilientTransaction` replay after partial saves; `PublishingFailed` must be recoverable for retry.
@@ -83,6 +83,9 @@
 - `wrap_extends_list_style = chop_if_long` — base/interface list не рубить по умолчанию.
 - Batch bucket key = handler|event|group only; один `BatchOptions` на handler+event (первый `GetOrAdd` wins) — без ml/tl/cl в ключе.
 - ASB topic/Subject = полное `type.Name` (как Rabbit), не короткое имя без `IntegrationEvent` — breaking для ранних ASB topology с короткими topic до первого public tag.
+- Topology на **consumer** (первый `Subscribe*`): ASB topic+subscription+subject rule; Rabbit exchange+queue+bind. Отдельного provision job в библиотеке нет.
+- ASB `PublishAsync` **не** создаёт topic (в отличие от Rabbit `ExchangeDeclare` на publish): у publisher часто только Send, не manage; topic без subscription всё равно дропает сообщение; topology уже поднимает Subscribe / внешний IaC. Опциональный ensure-on-publish / admin «некуда» — не паритет с Rabbit `BasicReturn`, только явный opt-in позже.
+- Rabbit H7.2 (`mandatory` + `BasicReturn` + confirms → throw): страховка unroutable; ASB эквивалента на `Send` нет — silent drop на стороне брокера без сигнала publisher’у.
 
 ---
 
@@ -90,6 +93,8 @@
 
 | # | Суть |
 |---|---|
+| ✅ ASB subscribe sync (align Rabbit H7.4) | `SemaphoreSlim` around subscribe/unsubscribe/dispose; endpoint override first-wins; StartProcessing only on first handler |
+| ✅ H7.4 Rabbit consume start / endpoint races | `SemaphoreSlim` (as ASB) around subscribe topology; BasicConsume only on first handler; endpoint first-wins; close channel on event removed |
 | ✅ H7.2 Rabbit PublishAsync unroutable | ConfirmSelect + BasicReturn on publish channel; WaitForConfirmsOrDie; throw when mandatory return |
 | ✅ H7.1 Rabbit remove throw-fake-exception | Dropped production payload sentinel; nack path covered via throwing handler test |
 | ✅ #M10 ASB broker test seam | `IAzureServiceBusBroker` + processor façade; Publish/Subscribe unit tests assert Send/topology/StartProcessing (full type.Name) |

@@ -137,4 +137,28 @@ public class RabbitMqEventBusEndpointNameTests
             x => x.QueueDeclare(formatter.Format(nameof(TestIntegrationEvent), "orders"), true, false, false, null),
             Times.Never);
     }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task SubscribeAsync_EndpointOverrideAfterFirst_ShouldKeepOriginalQueue()
+    {
+        const string firstEndpoint = "orders.first-queue";
+        const string secondEndpoint = "orders.second-queue";
+
+        await _bus.SubscribeAsync<TestIntegrationEvent, TestIntegrationEventHandler>(firstEndpoint);
+        await _bus.SubscribeAsync<TestIntegrationEvent, TestIntegrationOtherEventHandler>(secondEndpoint);
+
+        _channel.Verify(x => x.QueueDeclare(firstEndpoint, true, false, false, null), Times.Once);
+        _channel.Verify(x => x.QueueDeclare(secondEndpoint, true, false, false, null), Times.Never);
+        _channel.Verify(
+            x => x.BasicConsume(
+                firstEndpoint,
+                false,
+                It.IsAny<string>(),
+                It.IsAny<bool>(),
+                It.IsAny<bool>(),
+                It.IsAny<IDictionary<string, object>>(),
+                It.IsAny<IBasicConsumer>()),
+            Times.Once);
+    }
 }

@@ -14,6 +14,8 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
 
     private readonly List<IAzureServiceBusMessageProcessor> _processors;
 
+    private readonly SemaphoreSlim _consumerSync = new SemaphoreSlim(1, 1);
+
     private readonly string _subscriptionName;
 
     private readonly IEndpointNameFormatter _endpointNameFormatter;
@@ -103,23 +105,29 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
     public async Task SubscribeDynamicAsync<TIntegrationEventHandler>(string eventName)
         where TIntegrationEventHandler : IDynamicIntegrationEventHandler
     {
-        var subscriptionName = ResolveEndpointName(eventName);
-
-        // Same as typed/batch and Rabbit: first handler for this event name starts the broker consumer.
-        var isFirstHandlerForEvent = !_subsManager.HasSubscriptionsForEvent(eventName);
-        if (isFirstHandlerForEvent)
-        {
-            await CreateTopicAndSubscriptionAsync(eventName, subscriptionName).ConfigureAwait(false);
-            await EnsureSubjectRuleAsync(eventName, subscriptionName).ConfigureAwait(false);
-        }
-
         _logger.LogInformation("Subscribing to dynamic event {EventName} with {EventHandler}", eventName, typeof(TIntegrationEventHandler).Name);
 
-        _subsManager.AddDynamicSubscription<TIntegrationEventHandler>(eventName);
-
-        if (isFirstHandlerForEvent)
+        await _consumerSync.WaitAsync().ConfigureAwait(false);
+        try
         {
-            await RegisterSubscriptionClientMessageHandlerAsync(eventName, subscriptionName).ConfigureAwait(false);
+            // Same as typed/batch and Rabbit: first handler for this event name starts the broker consumer.
+            var isFirstHandlerForEvent = !_subsManager.HasSubscriptionsForEvent(eventName);
+            var subscriptionName = ResolveEndpointName(eventName);
+            if (isFirstHandlerForEvent)
+            {
+                await CreateTopicAndSubscriptionAsync(eventName, subscriptionName).ConfigureAwait(false);
+                await EnsureSubjectRuleAsync(eventName, subscriptionName).ConfigureAwait(false);
+            }
+
+            _subsManager.AddDynamicSubscription<TIntegrationEventHandler>(eventName);
+            if (isFirstHandlerForEvent)
+            {
+                await RegisterSubscriptionClientMessageHandlerAsync(eventName, subscriptionName).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _consumerSync.Release();
         }
     }
 
@@ -128,28 +136,30 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>
     {
         var eventName = _subsManager.GetEventKey<TIntegrationEvent>();
-        if (!string.IsNullOrWhiteSpace(endpointName))
-        {
-            _endpointNames[eventName] = endpointName;
-        }
-
-        var subscriptionName = ResolveEndpointName(eventName);
-
-        // First in-process handler for this event: ensure topic/rule, register handler, then StartProcessing.
-        var isFirstHandlerForEvent = !_subsManager.HasSubscriptionsForEvent<TIntegrationEvent>();
-        if (isFirstHandlerForEvent)
-        {
-            await CreateTopicAndSubscriptionAsync(eventName, subscriptionName).ConfigureAwait(false);
-            await EnsureSubjectRuleAsync(eventName, subscriptionName).ConfigureAwait(false);
-        }
-
         _logger.LogInformation("Subscribing to event {EventName} with {EventHandler}", eventName, typeof(TIntegrationEventHandler).Name);
 
-        _subsManager.AddSubscription<TIntegrationEvent, TIntegrationEventHandler>();
-
-        if (isFirstHandlerForEvent)
+        await _consumerSync.WaitAsync().ConfigureAwait(false);
+        try
         {
-            await RegisterSubscriptionClientMessageHandlerAsync(eventName, subscriptionName).ConfigureAwait(false);
+            // First in-process handler for this event: ensure topic/rule, register handler, then StartProcessing.
+            var isFirstHandlerForEvent = !_subsManager.HasSubscriptionsForEvent(eventName);
+            RememberEndpointName(eventName, endpointName, isFirstHandlerForEvent);
+            var subscriptionName = ResolveEndpointName(eventName);
+            if (isFirstHandlerForEvent)
+            {
+                await CreateTopicAndSubscriptionAsync(eventName, subscriptionName).ConfigureAwait(false);
+                await EnsureSubjectRuleAsync(eventName, subscriptionName).ConfigureAwait(false);
+            }
+
+            _subsManager.AddSubscription<TIntegrationEvent, TIntegrationEventHandler>();
+            if (isFirstHandlerForEvent)
+            {
+                await RegisterSubscriptionClientMessageHandlerAsync(eventName, subscriptionName).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _consumerSync.Release();
         }
     }
 
@@ -160,30 +170,32 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         where TIntegrationEventHandler : IIntegrationEventBatchHandler<TIntegrationEvent>
     {
         var eventName = _subsManager.GetEventKey<TIntegrationEvent>();
-        if (!string.IsNullOrWhiteSpace(endpointName))
-        {
-            _endpointNames[eventName] = endpointName;
-        }
-
-        var subscriptionName = ResolveEndpointName(eventName);
-
-        var isFirstHandlerForEvent = !_subsManager.HasSubscriptionsForEvent<TIntegrationEvent>();
-        if (isFirstHandlerForEvent)
-        {
-            await CreateTopicAndSubscriptionAsync(eventName, subscriptionName).ConfigureAwait(false);
-            await EnsureSubjectRuleAsync(eventName, subscriptionName).ConfigureAwait(false);
-        }
-
         _logger.LogInformation(
             "Subscribing batch handler {EventHandler} to event {EventName}",
             typeof(TIntegrationEventHandler).Name,
             eventName);
 
-        _subsManager.AddBatchSubscription<TIntegrationEvent, TIntegrationEventHandler>(options);
-
-        if (isFirstHandlerForEvent)
+        await _consumerSync.WaitAsync().ConfigureAwait(false);
+        try
         {
-            await RegisterSubscriptionClientMessageHandlerAsync(eventName, subscriptionName).ConfigureAwait(false);
+            var isFirstHandlerForEvent = !_subsManager.HasSubscriptionsForEvent(eventName);
+            RememberEndpointName(eventName, endpointName, isFirstHandlerForEvent);
+            var subscriptionName = ResolveEndpointName(eventName);
+            if (isFirstHandlerForEvent)
+            {
+                await CreateTopicAndSubscriptionAsync(eventName, subscriptionName).ConfigureAwait(false);
+                await EnsureSubjectRuleAsync(eventName, subscriptionName).ConfigureAwait(false);
+            }
+
+            _subsManager.AddBatchSubscription<TIntegrationEvent, TIntegrationEventHandler>(options);
+            if (isFirstHandlerForEvent)
+            {
+                await RegisterSubscriptionClientMessageHandlerAsync(eventName, subscriptionName).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            _consumerSync.Release();
         }
     }
 
@@ -195,6 +207,17 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
         }
 
         return _endpointNameFormatter.Format(eventName, _subscriptionName);
+    }
+
+    // Caller holds _consumerSync. Override applies only on the first handler for the event.
+    private void RememberEndpointName(string eventName, string? endpointName, bool isFirstHandlerForEvent)
+    {
+        if (!isFirstHandlerForEvent || string.IsNullOrWhiteSpace(endpointName))
+        {
+            return;
+        }
+
+        _endpointNames[eventName] = endpointName!;
     }
 
     private async Task EnsureSubjectRuleAsync(string eventName, string subscriptionName)
@@ -253,8 +276,16 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
     {
         _logger.LogInformation("Unsubscribing from dynamic event {EventName}", eventName);
 
-        _subsManager.RemoveDynamicSubscription<TIntegrationEventHandler>(eventName);
-        await DeleteSubjectRuleIfNoHandlersLeftAsync(eventName).ConfigureAwait(false);
+        await _consumerSync.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            _subsManager.RemoveDynamicSubscription<TIntegrationEventHandler>(eventName);
+            await DeleteSubjectRuleIfNoHandlersLeftAsync(eventName).ConfigureAwait(false);
+        }
+        finally
+        {
+            _consumerSync.Release();
+        }
     }
 
     public async Task UnsubscribeBatchAsync<TIntegrationEvent, TIntegrationEventHandler>()
@@ -266,8 +297,16 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
             typeof(TIntegrationEventHandler).Name,
             typeof(TIntegrationEvent).Name);
 
-        _subsManager.RemoveBatchSubscription<TIntegrationEvent, TIntegrationEventHandler>();
-        await DeleteSubjectRuleIfNoHandlersLeftAsync<TIntegrationEvent>().ConfigureAwait(false);
+        await _consumerSync.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            _subsManager.RemoveBatchSubscription<TIntegrationEvent, TIntegrationEventHandler>();
+            await DeleteSubjectRuleIfNoHandlersLeftAsync(_subsManager.GetEventKey<TIntegrationEvent>()).ConfigureAwait(false);
+        }
+        finally
+        {
+            _consumerSync.Release();
+        }
     }
 
     public async Task UnsubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>()
@@ -279,21 +318,19 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
             typeof(TIntegrationEvent).Name,
             typeof(TIntegrationEventHandler).Name);
 
-        _subsManager.RemoveSubscription<TIntegrationEvent, TIntegrationEventHandler>();
-        await DeleteSubjectRuleIfNoHandlersLeftAsync<TIntegrationEvent>().ConfigureAwait(false);
-    }
-
-    private async Task DeleteSubjectRuleIfNoHandlersLeftAsync<TIntegrationEvent>()
-        where TIntegrationEvent : IntegrationEvent
-    {
-        if (_subsManager.HasSubscriptionsForEvent<TIntegrationEvent>())
+        await _consumerSync.WaitAsync().ConfigureAwait(false);
+        try
         {
-            return;
+            _subsManager.RemoveSubscription<TIntegrationEvent, TIntegrationEventHandler>();
+            await DeleteSubjectRuleIfNoHandlersLeftAsync(_subsManager.GetEventKey<TIntegrationEvent>()).ConfigureAwait(false);
         }
-
-        await DeleteSubjectRuleIfNoHandlersLeftAsync(_subsManager.GetEventKey<TIntegrationEvent>()).ConfigureAwait(false);
+        finally
+        {
+            _consumerSync.Release();
+        }
     }
 
+    // Caller holds _consumerSync.
     private async Task DeleteSubjectRuleIfNoHandlersLeftAsync(string eventName)
     {
         if (_subsManager.HasSubscriptionsForEvent(eventName))
@@ -356,16 +393,30 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
             return;
         }
 
-        // Stop/drain processors while subscription map is still intact for in-flight callbacks.
-        foreach (var processor in _processors)
+        await _consumerSync.WaitAsync().ConfigureAwait(false);
+        try
         {
-            await processor.StopProcessingAsync().ConfigureAwait(false);
-            await processor.DisposeAsync().ConfigureAwait(false);
-        }
+            if (_disposed)
+            {
+                return;
+            }
 
-        _processors.Clear();
-        _subsManager.Clear();
-        _disposed = true;
+            // Stop/drain processors while subscription map is still intact for in-flight callbacks.
+            foreach (var processor in _processors)
+            {
+                await processor.StopProcessingAsync().ConfigureAwait(false);
+                await processor.DisposeAsync().ConfigureAwait(false);
+            }
+
+            _processors.Clear();
+            _endpointNames.Clear();
+            _subsManager.Clear();
+            _disposed = true;
+        }
+        finally
+        {
+            _consumerSync.Release();
+        }
     }
 
     private Task ErrorHandler(Exception exception, string errorSource)

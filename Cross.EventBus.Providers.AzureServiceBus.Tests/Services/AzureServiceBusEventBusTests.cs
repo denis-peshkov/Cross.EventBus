@@ -124,6 +124,39 @@ public class AzureServiceBusEventBusTests
 
     [Test]
     [Category(TestCategory.UNIT)]
+    public async Task SubscribeAsync_SecondHandler_ShouldNotStartAnotherProcessor()
+    {
+        await _bus.SubscribeAsync<TestIntegrationEvent, TestHandler>();
+        _broker.Invocations.Clear();
+        _processor.Invocations.Clear();
+
+        await _bus.SubscribeAsync<TestIntegrationEvent, SecondHandler>();
+
+        _broker.Verify(x => x.CreateProcessor(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _processor.Verify(x => x.StartProcessingAsync(), Times.Never);
+        _subsManager.GetHandlersForEvent<TestIntegrationEvent>().Should().HaveCount(2);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task SubscribeAsync_EndpointOverrideAfterFirst_ShouldKeepOriginalSubscription()
+    {
+        const string firstEndpoint = "orders.first-sub";
+        const string secondEndpoint = "orders.second-sub";
+        var eventName = nameof(TestIntegrationEvent);
+
+        await _bus.SubscribeAsync<TestIntegrationEvent, TestHandler>(firstEndpoint);
+        await _bus.SubscribeAsync<TestIntegrationEvent, SecondHandler>(secondEndpoint);
+
+        _broker.Verify(x => x.CreateSubscriptionAsync(eventName, firstEndpoint, $"{eventName}_{firstEndpoint}"), Times.Once);
+        _broker.Verify(x => x.CreateSubscriptionAsync(eventName, secondEndpoint, It.IsAny<string>()), Times.Never);
+        _broker.Verify(x => x.CreateProcessor(eventName, firstEndpoint), Times.Once);
+        _broker.Verify(x => x.CreateProcessor(eventName, secondEndpoint), Times.Never);
+        _processor.Verify(x => x.StartProcessingAsync(), Times.Once);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
     public async Task UnsubscribeDynamicAsync_ShouldRemoveDynamicSubscription()
     {
         await _bus.SubscribeAsync<TestIntegrationEvent, TestHandler>();

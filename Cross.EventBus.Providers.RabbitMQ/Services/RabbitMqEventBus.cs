@@ -16,6 +16,8 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
 
     private readonly Dictionary<string, string> _endpointNames = new Dictionary<string, string>();
 
+    private readonly SemaphoreSlim _consumerSync = new SemaphoreSlim(1, 1);
+
     private readonly string _serviceName;
 
     private readonly IEndpointNameFormatter _endpointNameFormatter;
@@ -50,6 +52,7 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         _retryPolicy = EventBusRetryPolicies.CreateProcessRetryPolicy(_logger, _serviceName, _retryCount);
     }
 
+    // Runs under Unsubscribe* which already holds _consumerSync (SemaphoreSlim is not reentrant).
     private void SubsManager_OnEventRemoved(object sender, string eventName)
     {
         if (!_persistentConnection.IsConnected)
@@ -59,12 +62,14 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
 
         using var channel = _persistentConnection.CreateChannel();
         channel.QueueUnbind(ResolveEndpointName(eventName), eventName, eventName);
-        if (_subsManager.IsEmpty)
+        if (_consumerChannels.TryGetValue(eventName, out var consumerChannel))
         {
-            _consumerChannels[eventName].Close();
+            consumerChannel.Close();
+            consumerChannel.Dispose();
             _consumerChannels.Remove(eventName);
-            _endpointNames.Remove(eventName);
         }
+
+        _endpointNames.Remove(eventName);
     }
 
     public async Task PublishAsync(IntegrationEvent ev)
@@ -142,9 +147,27 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
     {
         var eventHandlerName = typeof(TIntegrationEventHandler).GetGenericTypeName();
         _logger.IntegrationLog(eventName, _serviceName, LogLevel.Debug, "Subscribing to dynamic event {IntegrationEventType} with {IntegrationEventHandler}", eventName, eventHandlerName);
-        DoInternalSubscription(eventName);
-        _subsManager.AddDynamicSubscription<TIntegrationEventHandler>(eventName);
-        StartBasicConsume(eventName);
+        _consumerSync.Wait();
+        try
+        {
+            // Same as typed/batch and ASB: first handler for this event name creates topology and starts consume.
+            var isFirstHandlerForEvent = !_subsManager.HasSubscriptionsForEvent(eventName);
+            if (isFirstHandlerForEvent)
+            {
+                EnsureConsumerChannel(eventName);
+            }
+
+            _subsManager.AddDynamicSubscription<TIntegrationEventHandler>(eventName);
+            if (isFirstHandlerForEvent)
+            {
+                StartBasicConsume(eventName);
+            }
+        }
+        finally
+        {
+            _consumerSync.Release();
+        }
+
         return Task.CompletedTask;
     }
 
@@ -154,15 +177,28 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
     {
         var eventName = _subsManager.GetEventKey<TIntegrationEvent>();
         var eventHandlerName = typeof(TIntegrationEventHandler).GetGenericTypeName();
-        if (!string.IsNullOrWhiteSpace(endpointName))
+        _logger.IntegrationLog(eventName, _serviceName, LogLevel.Debug, "Subscribing to event {IntegrationEventType} with {IntegrationEventHandler}", eventName, eventHandlerName);
+        _consumerSync.Wait();
+        try
         {
-            _endpointNames[eventName] = endpointName;
+            RememberEndpointName(eventName, endpointName);
+            var isFirstHandlerForEvent = !_subsManager.HasSubscriptionsForEvent(eventName);
+            if (isFirstHandlerForEvent)
+            {
+                EnsureConsumerChannel(eventName);
+            }
+
+            _subsManager.AddSubscription<TIntegrationEvent, TIntegrationEventHandler>();
+            if (isFirstHandlerForEvent)
+            {
+                StartBasicConsume(eventName);
+            }
+        }
+        finally
+        {
+            _consumerSync.Release();
         }
 
-        DoInternalSubscription(eventName);
-        _logger.IntegrationLog(eventName, _serviceName, LogLevel.Debug, "Subscribing to event {IntegrationEventType} with {IntegrationEventHandler}", eventName, eventHandlerName);
-        _subsManager.AddSubscription<TIntegrationEvent, TIntegrationEventHandler>();
-        StartBasicConsume(eventName);
         return Task.CompletedTask;
     }
 
@@ -174,12 +210,6 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
     {
         var eventName = _subsManager.GetEventKey<TIntegrationEvent>();
         var eventHandlerName = typeof(TIntegrationEventHandler).GetGenericTypeName();
-        if (!string.IsNullOrWhiteSpace(endpointName))
-        {
-            _endpointNames[eventName] = endpointName;
-        }
-
-        DoInternalSubscription(eventName);
         _logger.IntegrationLog(
             eventName,
             _serviceName,
@@ -187,8 +217,27 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
             "Subscribing batch handler {IntegrationEventHandler} to event {IntegrationEventType}",
             eventHandlerName,
             eventName);
-        _subsManager.AddBatchSubscription<TIntegrationEvent, TIntegrationEventHandler>(options);
-        StartBasicConsume(eventName);
+        _consumerSync.Wait();
+        try
+        {
+            RememberEndpointName(eventName, endpointName);
+            var isFirstHandlerForEvent = !_subsManager.HasSubscriptionsForEvent(eventName);
+            if (isFirstHandlerForEvent)
+            {
+                EnsureConsumerChannel(eventName);
+            }
+
+            _subsManager.AddBatchSubscription<TIntegrationEvent, TIntegrationEventHandler>(options);
+            if (isFirstHandlerForEvent)
+            {
+                StartBasicConsume(eventName);
+            }
+        }
+        finally
+        {
+            _consumerSync.Release();
+        }
+
         return Task.CompletedTask;
     }
 
@@ -202,19 +251,32 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         return _endpointNameFormatter.Format(eventName, _serviceName);
     }
 
-    private void DoInternalSubscription(string eventName)
+    // Caller holds _consumerSync. Override applies only before topology exists (first handler wins).
+    private void RememberEndpointName(string eventName, string? endpointName)
     {
-        var containsKey = _subsManager.HasSubscriptionsForEvent(eventName);
-        if (!containsKey)
+        if (string.IsNullOrWhiteSpace(endpointName) || _consumerChannels.ContainsKey(eventName))
         {
-            if (!_persistentConnection.IsConnected)
-            {
-                _persistentConnection.TryConnect();
-            }
-
-            _consumerChannels[eventName] = CreateConsumerChannel(eventName);
-            _consumerChannels[eventName].QueueBind(ResolveEndpointName(eventName), eventName, eventName);
+            return;
         }
+
+        _endpointNames[eventName] = endpointName!;
+    }
+
+    // Caller holds _consumerSync.
+    private void EnsureConsumerChannel(string eventName)
+    {
+        if (_consumerChannels.ContainsKey(eventName))
+        {
+            return;
+        }
+
+        if (!_persistentConnection.IsConnected)
+        {
+            _persistentConnection.TryConnect();
+        }
+
+        _consumerChannels[eventName] = CreateConsumerChannel(eventName);
+        _consumerChannels[eventName].QueueBind(ResolveEndpointName(eventName), eventName, eventName);
     }
 
     public Task UnsubscribeAsync<TIntegrationEvent, TIntegrationEventHandler>()
@@ -224,7 +286,16 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         var eventName = _subsManager.GetEventKey<TIntegrationEvent>();
         var eventHandlerName = typeof(TIntegrationEventHandler).GetGenericTypeName();
         _logger.IntegrationLog(eventName, _serviceName, LogLevel.Debug, "Unsubscribing from event {IntegrationEventType} with {IntegrationEventHandler}", eventName, eventHandlerName);
-        _subsManager.RemoveSubscription<TIntegrationEvent, TIntegrationEventHandler>();
+        _consumerSync.Wait();
+        try
+        {
+            _subsManager.RemoveSubscription<TIntegrationEvent, TIntegrationEventHandler>();
+        }
+        finally
+        {
+            _consumerSync.Release();
+        }
+
         return Task.CompletedTask;
     }
 
@@ -241,7 +312,16 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
             "Unsubscribing batch handler {IntegrationEventHandler} from event {IntegrationEventType}",
             eventHandlerName,
             eventName);
-        _subsManager.RemoveBatchSubscription<TIntegrationEvent, TIntegrationEventHandler>();
+        _consumerSync.Wait();
+        try
+        {
+            _subsManager.RemoveBatchSubscription<TIntegrationEvent, TIntegrationEventHandler>();
+        }
+        finally
+        {
+            _consumerSync.Release();
+        }
+
         return Task.CompletedTask;
     }
 
@@ -250,29 +330,48 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
     {
         var eventHandlerName = typeof(TIntegrationEventHandler).GetGenericTypeName();
         _logger.IntegrationLog(eventName, _serviceName, LogLevel.Debug, "Unsubscribing from dynamic event {IntegrationEventType} with {IntegrationEventHandler}", eventName, eventHandlerName);
-        _subsManager.RemoveDynamicSubscription<TIntegrationEventHandler>(eventName);
+        _consumerSync.Wait();
+        try
+        {
+            _subsManager.RemoveDynamicSubscription<TIntegrationEventHandler>(eventName);
+        }
+        finally
+        {
+            _consumerSync.Release();
+        }
+
         return Task.CompletedTask;
     }
 
     public void Dispose()
     {
-        foreach (var eventQueueToChannel in _consumerChannels)
+        _consumerSync.Wait();
+        try
         {
-            eventQueueToChannel.Value.Dispose();
-        }
+            foreach (var eventQueueToChannel in _consumerChannels)
+            {
+                eventQueueToChannel.Value.Dispose();
+            }
 
-        _consumerChannels.Clear();
-        _subsManager.Clear();
+            _consumerChannels.Clear();
+            _endpointNames.Clear();
+            _subsManager.Clear();
+        }
+        finally
+        {
+            _consumerSync.Release();
+        }
     }
 
+    // Caller holds _consumerSync (or recreates under that semaphore from CallbackException).
     private void StartBasicConsume(string eventName)
     {
         _logger.IntegrationLog(eventName, _serviceName, LogLevel.Debug, "Starting basic consume for event {IntegrationEventType}", eventName);
-        if (_consumerChannels.ContainsKey(eventName))
+        if (_consumerChannels.TryGetValue(eventName, out var consumerChannel))
         {
-            var consumer = new AsyncEventingBasicConsumer(_consumerChannels[eventName]);
+            var consumer = new AsyncEventingBasicConsumer(consumerChannel);
             consumer.Received += Consumer_Received;
-            _consumerChannels[eventName].BasicConsume(ResolveEndpointName(eventName), false, consumer);
+            consumerChannel.BasicConsume(ResolveEndpointName(eventName), false, consumer);
         }
         else
         {
@@ -315,10 +414,23 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         channel.QueueDeclare(ResolveEndpointName(eventName), true, false, false, null);
         channel.CallbackException += (_, ea) =>
         {
-            _logger.IntegrationLog(eventName, _serviceName, LogLevel.Warning, ea.Exception, $"Recreating consumer channel for event {eventName}");
-            _consumerChannels[eventName].Dispose();
-            _consumerChannels[eventName] = CreateConsumerChannel(eventName);
-            StartBasicConsume(eventName);
+            _consumerSync.Wait();
+            try
+            {
+                _logger.IntegrationLog(eventName, _serviceName, LogLevel.Warning, ea.Exception, $"Recreating consumer channel for event {eventName}");
+                if (_consumerChannels.TryGetValue(eventName, out var existing))
+                {
+                    existing.Dispose();
+                }
+
+                _consumerChannels[eventName] = CreateConsumerChannel(eventName);
+                _consumerChannels[eventName].QueueBind(ResolveEndpointName(eventName), eventName, eventName);
+                StartBasicConsume(eventName);
+            }
+            finally
+            {
+                _consumerSync.Release();
+            }
         };
 
         return channel;

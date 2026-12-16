@@ -170,6 +170,26 @@ public class RabbitMqEventBusTests
 
     [Test]
     [Category(TestCategory.UNIT)]
+    public async Task SubscribeAsync_SecondHandler_ShouldNotStartAnotherBasicConsume()
+    {
+        await _bus.SubscribeAsync<TestIntegrationEvent, TestIntegrationEventHandler>();
+        await _bus.SubscribeAsync<TestIntegrationEvent, TestIntegrationOtherEventHandler>();
+
+        _channel.Verify(
+            x => x.BasicConsume(
+                $"{nameof(TestIntegrationEvent)}.orders",
+                false,
+                It.IsAny<string>(),
+                It.IsAny<bool>(),
+                It.IsAny<bool>(),
+                It.IsAny<IDictionary<string, object>>(),
+                It.IsAny<IBasicConsumer>()),
+            Times.Once);
+        _subsManager.GetHandlersForEvent<TestIntegrationEvent>().Should().HaveCount(2);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
     public async Task UnsubscribeAsync_ShouldRemoveSubscription_AndCloseChannelWhenEmpty()
     {
         await _bus.SubscribeAsync<TestIntegrationEvent, TestIntegrationEventHandler>();
