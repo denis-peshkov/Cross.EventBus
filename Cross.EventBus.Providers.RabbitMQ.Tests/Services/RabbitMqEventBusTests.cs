@@ -58,6 +58,7 @@ public class RabbitMqEventBusTests
 
         await _bus.PublishAsync(integrationEvent);
 
+        _channel.Verify(x => x.ConfirmSelect(), Times.Once);
         _channel.Verify(
             x => x.ExchangeDeclare(nameof(TestIntegrationEvent), "topic", false, false, null),
             Times.Once);
@@ -69,7 +70,40 @@ public class RabbitMqEventBusTests
                 _properties.Object,
                 It.IsAny<ReadOnlyMemory<byte>>()),
             Times.Once);
+        _channel.Verify(x => x.WaitForConfirmsOrDie(TimeSpan.FromSeconds(30)), Times.Once);
         _properties.VerifySet(x => x.DeliveryMode = 2);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task PublishAsync_ShouldThrow_WhenMessageIsUnroutable()
+    {
+        _channel
+            .Setup(x => x.BasicPublish(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<bool>(),
+                It.IsAny<IBasicProperties>(),
+                It.IsAny<ReadOnlyMemory<byte>>()))
+            .Callback(() =>
+            {
+                _channel.Raise(
+                    m => m.BasicReturn += null,
+                    _channel.Object,
+                    new BasicReturnEventArgs
+                    {
+                        ReplyCode = 312,
+                        ReplyText = "NO_ROUTE",
+                        Exchange = nameof(TestIntegrationEvent),
+                        RoutingKey = nameof(TestIntegrationEvent),
+                    });
+            });
+
+        Func<Task> act = () => _bus.PublishAsync(new TestIntegrationEvent());
+
+        await act.Should()
+            .ThrowAsync<InvalidOperationException>()
+            .WithMessage("*Unroutable message*TestIntegrationEvent*");
     }
 
     [Test]

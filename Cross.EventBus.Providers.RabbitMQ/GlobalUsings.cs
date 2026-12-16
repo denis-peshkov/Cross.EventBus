@@ -13,6 +13,7 @@ global using System.IO;
 global using System.Net.Sockets;
 global using System.Text;
 global using System.Text.Json;
+global using System.Threading;
 global using System.Threading.Tasks;
 global using Cross.DependencyInjection;
 global using Cross.EventBus.Batching;

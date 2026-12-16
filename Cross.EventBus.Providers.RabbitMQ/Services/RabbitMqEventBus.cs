@@ -104,6 +104,20 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         await policy.ExecuteAsync(() =>
             {
                 using var channel = _persistentConnection.CreateChannel();
+                // Confirm + BasicReturn on the publish channel — consumer-channel handlers never see returns.
+                var unroutable = 0;
+                channel.BasicReturn += (_, ea) =>
+                {
+                    Interlocked.Exchange(ref unroutable, 1);
+                    _logger.IntegrationLogWarning(
+                        ev,
+                        "Unroutable message while publishing event {IntegrationEventType}: reply-code={ReplyCode} reply-text={ReplyText}",
+                        eventName,
+                        ea.ReplyCode,
+                        ea.ReplyText);
+                };
+                channel.ConfirmSelect();
+
                 _logger.IntegrationLogDebug(ev, $"Declaring exchange to publish event {ev.GetType().Name}");
                 channel.ExchangeDeclare(eventName, "topic");
 
@@ -111,6 +125,13 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
                 properties.DeliveryMode = 2; // persistent
                 _logger.IntegrationLogInformation(ev, $"Publishing event {ev.GetType().Name}");
                 channel.BasicPublish(eventName, eventName, true, properties, body);
+                // Wait so Basic.Return (mandatory) is delivered before we dispose the channel.
+                channel.WaitForConfirmsOrDie(TimeSpan.FromSeconds(30));
+                if (Interlocked.CompareExchange(ref unroutable, 0, 0) == 1)
+                {
+                    throw new InvalidOperationException($"Unroutable message while publishing event {eventName}");
+                }
+
                 return Task.CompletedTask;
             })
             .ConfigureAwait(false);
@@ -299,12 +320,6 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
             _consumerChannels[eventName] = CreateConsumerChannel(eventName);
             StartBasicConsume(eventName);
         };
-        // BasicAcks is about publisher confirms, not about ack from receiver.
-        // So you publish a message to broker and broker (so, RabbitMQ itself) will ack or nack (negative acknowledge) you
-        // when it handles this message (for example - when it will write it to disk for persistent messages, or when in puts it in queue).
-        channel.BasicAcks += (sender, ea) => { };
-        // Handling Unroutable Messages https://www.rabbitmq.com/client-libraries/dotnet-api-guide#basic-return
-        channel.BasicReturn += (sender, ea) => { _logger.IntegrationLog(eventName, _serviceName, LogLevel.Warning, $"Got error with Unroutable Messages while publishing event {eventName}"); };
 
         return channel;
     }
