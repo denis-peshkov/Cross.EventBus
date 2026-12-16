@@ -8,10 +8,10 @@
 >
 > **Предыдущий план:** —
 >
-> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H6 M6 L0.
+> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H5 M6 L0.
 
 **CodeRabbit:**
-- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H6 M6 L0.
+- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H5 M6 L0.
 
 **PR:** [#1](https://github.com/denis-peshkov/Cross.EventBus/pull/1) (`merge dev into master`).
 
@@ -25,9 +25,6 @@
 
 ### H5. EventBusService singleton vs scoped enrichers/headers
 ⬜ Singleton facade resolves enrichers / `IHeadersContextAccessor` from root — validate Cross.Headers lifetime; if scoped, resolve per publish scope.
-
-### H7. RabbitMQ publish / consume reliability
-⬜ Health check must use app credentials.
 
 ### H8. IntegrationEventLog recovery / discovery
 ⬜ Event-type discovery by `IntegrationEvent` suffix misses valid subclasses; `ResilientTransaction` replay after partial saves; `PublishingFailed` must be recoverable for retry.
@@ -95,6 +92,7 @@
 |---|---|
 | ✅ #H7.4 ASB subscribe sync | `SemaphoreSlim` around subscribe/unsubscribe/dispose; endpoint override first-wins; StartProcessing only on first handler (align Rabbit H7.4) |
 | ✅ #H7.4 Rabbit consume start / endpoint races | `SemaphoreSlim` (as ASB) around subscribe topology; BasicConsume only on first handler; endpoint first-wins; close channel on event removed |
+| ✅ #H7.3 Rabbit health check credentials | Health check amqp URI uses same host/user/password as `ConnectionFactory` (escaped); not host-only guest probe |
 | ✅ #H7.2 Rabbit PublishAsync unroutable | ConfirmSelect + BasicReturn on publish channel; WaitForConfirmsOrDie; throw when mandatory return |
 | ✅ #H7.1 Rabbit remove throw-fake-exception | Dropped production payload sentinel; nack path covered via throwing handler test |
 | ✅ #M10 ASB broker test seam | `IAzureServiceBusBroker` + processor façade; Publish/Subscribe unit tests assert Send/topology/StartProcessing (full type.Name) |
@@ -142,7 +140,6 @@
 
 ## Приоритет фиксов
 
-1. **H7** Rabbit consume-publish reliability (ASB H6 closed).
-2. **H5** EventBusService / headers DI lifetime.
-3. **H8–H11**, затем **M3–M10**, **L1**.
-4. Product backlog вне дельты → [`TO-DO.md`](TO-DO.md).
+1. **H5** EventBusService / headers DI lifetime.
+2. **H8–H11**, затем **M3–M9**, **L** (H7 closed).
+3. Product backlog вне дельты → [`TO-DO.md`](TO-DO.md).

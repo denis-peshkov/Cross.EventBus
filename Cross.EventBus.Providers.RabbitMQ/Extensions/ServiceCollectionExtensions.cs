@@ -97,11 +97,31 @@ public static class ServiceCollectionExtensions
     private static void AddCustomHealthCheck(this IHealthChecksBuilder hcBuilder, IConfiguration configuration, string name)
     {
         hcBuilder.AddRabbitMQ(
-            rabbitConnectionString: $"amqp://{configuration[EventBusConst.EVENT_BUS_CONNECTION]}",
+            rabbitConnectionString: BuildHealthCheckConnectionString(configuration),
             name: name + "-rabbitmqbus-check",
             tags: new[]
             {
                 "rabbitmqbus"
             });
+    }
+
+    // Same host/user/password as ConnectionFactory — health must not probe as guest while the app uses app credentials.
+    internal static string BuildHealthCheckConnectionString(IConfiguration configuration)
+    {
+        var host = configuration[EventBusConst.EVENT_BUS_CONNECTION] ?? string.Empty;
+        var userName = configuration[EventBusConst.EVENT_BUS_USER_NAME];
+        if (string.IsNullOrEmpty(userName))
+        {
+            return $"amqp://{host}";
+        }
+
+        var user = Uri.EscapeDataString(userName);
+        var password = configuration[EventBusConst.EVENT_BUS_PASSWORD];
+        if (string.IsNullOrEmpty(password))
+        {
+            return $"amqp://{user}@{host}";
+        }
+
+        return $"amqp://{user}:{Uri.EscapeDataString(password)}@{host}";
     }
 }
