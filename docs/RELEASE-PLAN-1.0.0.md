@@ -81,6 +81,7 @@
 - ASB `PublishAsync` **не** создаёт topic (в отличие от Rabbit `ExchangeDeclare` на publish): у publisher часто только Send, не manage; topic без subscription всё равно дропает сообщение; topology уже поднимает Subscribe / внешний IaC. Опциональный ensure-on-publish / admin «некуда» — не паритет с Rabbit `BasicReturn`, только явный opt-in позже.
 - Rabbit (`mandatory` + `BasicReturn` + confirms → throw): страховка unroutable; у ASB эквивалента на `Send` нет — silent drop на стороне брокера без сигнала publisher’у.
 - #H5 Publish enrich: HTTP `RequestServices` или ambient `IScopeServiceProviderAccessor` (consume уже ставит `ScopeServiceProviderAccessorContext`); без этого — throw, не пустой `CreateScope`. Worker/job без HTTP обязан обернуть publish в тот же ambient context.
+- Single consume: `IIntegrationEventHandlerBehavior` / `HeadersContextEventHandlerBehavior` → metadata в `IHeadersContextAccessor` (зеркало publish enrich). Batch: behaviors не вызываются, только `event.Metadata`.
 
 ---
 
@@ -89,6 +90,8 @@
 | # | Суть |
 |---|---|
 | ✅ #H5 EventBusService enrich scope | Publish enrichers from HTTP `RequestServices` or ambient `IScopeServiceProviderAccessor` (consume/worker); never empty `CreateScope` — throw if neither |
+| ✅ #H5.1 Batch flush no ambient | Dismissed ambient on batch flush: batch is bulk ingest, not publish enrich; outbound publish (if any) must wrap like a job |
+| ✅ #H5.2 Headers restore single only | Single: `HeadersContextEventHandlerBehavior` via `ProcessEventHandlerBehaviours`; batch: no behaviors / use `event.Metadata` |
 | ✅ #H7.4 ASB subscribe sync | `SemaphoreSlim` around subscribe/unsubscribe/dispose; endpoint override first-wins; StartProcessing only on first handler (align Rabbit H7.4) |
 | ✅ #H7.4 Rabbit consume start / endpoint races | `SemaphoreSlim` (as ASB) around subscribe topology; BasicConsume only on first handler; endpoint first-wins; close channel on event removed |
 | ✅ #H7.3 Rabbit health check credentials | Health check amqp URI uses same host/user/password as `ConnectionFactory` (escaped); not host-only guest probe |

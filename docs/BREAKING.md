@@ -5,11 +5,14 @@ Sections are **newest first** (top) → **oldest last** (bottom). When skipping 
 
 | Upgrade path | Section |
 |---|---|
-| _(none yet)_ | |
+| Pre-1.0 / unreleased → `1.0.0` | [From 0.0.0 to 1.0.0](#from-000-to-100) |
 
 Breaking-change details live **only** in this file. [`Cross.EventBus/config.nuspec`](../Cross.EventBus/config.nuspec) `releaseNotes` should link here and must not duplicate the versioned sections.
 
 ---
 
-_(No versioned breaking sections yet — first public release is `1.0.0`.)_
+## From 0.0.0 to 1.0.0
 
+Release: [v1.0.0](https://github.com/denis-peshkov/Cross.EventBus/releases/tag/v1.0.0).
+
+- **Batch consume does not run `IIntegrationEventHandlerBehavior`** (including `HeadersContextEventHandlerBehavior`). Single-message consume still restores `IHeadersContextAccessor` from metadata via that behavior. For batch, use `integrationEvent.Metadata`.

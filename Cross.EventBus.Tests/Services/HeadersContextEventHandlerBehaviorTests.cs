@@ -3,8 +3,8 @@
 [TestFixture]
 public class HeadersContextEventHandlerBehaviorTests
 {
-    private Mock<IHeadersContextAccessor> _headersMock;
-    private HeadersContextEventHandlerBehavior _behavior;
+    private Mock<IHeadersContextAccessor> _headersMock = null!;
+    private HeadersContextEventHandlerBehavior _behavior = null!;
 
     [SetUp]
     public void SetUp()

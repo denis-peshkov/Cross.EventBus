@@ -134,7 +134,40 @@ Optional endpoint name sets the RabbitMQ queue / Azure Service Bus subscription 
 
 ### Batch consumers
 
-Implement `IIntegrationEventBatchHandler<TEvent>` and register with `AddBatchHandler`. Options: `MessageLimit`, `TimeLimit`, `ConcurrencyLimit` (parallel flushes per handler/group, default `1`), optional `GroupBy` (typed overload). Events accumulate in-process per handler/group; the transport still uses one endpoint. Single-message `AddHandler` subscriptions are unchanged.
+Implement `IIntegrationEventBatchHandler<TEvent>` and register with `AddBatchHandler`. Options: `MessageLimit`, `TimeLimit`, `ConcurrencyLimit` (parallel flushes per handler/group, default `1`), optional `GroupBy` (typed overload). Events accumulate in-process per handler/group; the transport still uses one endpoint. Single-message `AddHandler` subscriptions are unchanged. Each batch flush runs the handler in its own DI scope (no ambient `ScopeServiceProviderAccessorContext` — batch is for bulk work, not outbound publish enrich).
+
+#### Mental model
+
+- **Batch** = how often the handler runs and how many events it gets at once (one flush, one bulk write / API call).
+- **`IHeadersContextAccessor`** = ambient context of **one** HTTP request or **one** message. It is not part of batching.
+
+**Single-message consume** runs `IIntegrationEventHandlerBehavior` (default: `HeadersContextEventHandlerBehavior`) to restore `IHeadersContextAccessor` from metadata before `Handle`. **Batch consume does not** run behaviors — one flush scope cannot hold N contexts; use `e.Metadata` (and the event body) instead.
+
+#### Typical batch handler
+
+`IHeadersContextAccessor` ≠ event data. In a batch you already have everything you need:
+
+1. **Event body** — business fields on each `IntegrationEvent` (`OrderId`, amounts, …).
+2. **Metadata** — including correlation / user — on **each** item (`integrationEvent.Metadata`). Nothing is stripped.
+3. **`IHeadersContextAccessor`** — only a convenient “current HTTP context” for code that expects the ambient accessor. Bulk processing does not need it.
+
+Example of a correct batch without the accessor:
+
+```csharp
+public Task Handle(IReadOnlyList<OrderLineAddedIntegrationEvent> events)
+{
+    // Business — from the events
+    await _repo.AddRangeAsync(events.Select(e => new Line(e.OrderId, e.Sku)));
+
+    // Correlation in a log — from that event's metadata, not from the accessor
+    foreach (var e in events)
+        _log.LogInformation("… {CorrelationId}", e.Metadata.GetValueOrDefault("CorrelationId"));
+
+    return Task.CompletedTask;
+}
+```
+
+Optional: `GroupBy` on correlation (or tenant) when the business requires a homogeneous batch. Prefer not to `PublishAsync` from a batch handler; if you must, wrap like a job (scope + fill headers + `ScopeServiceProviderAccessorContext`).
 
 ### Headers context and publishing outside HTTP
 
@@ -144,10 +177,9 @@ Implement `IIntegrationEventBatchHandler<TEvent>` and register with `AddBatchHan
 
 When you publish an integration event you **break the HTTP chain**: the consumer process has no `HttpContext` and would not see those values. To keep the context across the bus:
 
-1. On **publish**, `HeadersContextEventEnricher` copies `IHeadersContextAccessor` into the event **metadata**.
-2. On **consume**, `HeadersContextEventHandlerBehavior` reads metadata and restores `IHeadersContextAccessor` for the handler.
-
-Restore must happen inside a **separate DI scope per message**. Concurrent consumers must not share one accessor instance — otherwise they overwrite each other’s headers.
+1. On **publish**, `HeadersContextEventEnricher` copies `IHeadersContextAccessor` into event **metadata** (`WithHeadersContextMetadata`).
+2. On **single-message consume**, `HeadersContextEventHandlerBehavior` (`IIntegrationEventHandlerBehavior`) applies metadata back onto `IHeadersContextAccessor` in the message scope before `Handle`.
+3. On **batch consume**, handler behaviors are not run — read `e.Metadata` (see **Batch consumers**).
 
 #### Where publish takes the accessor from
 

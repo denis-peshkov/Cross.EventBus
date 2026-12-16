@@ -1,7 +1,8 @@
 ﻿namespace Cross.EventBus.Contract.Integrations;
 
 /// <summary>
-/// Handle method is called right before IIntegrationEventHandler.Handle
+/// Called right before a single-message <c>IIntegrationEventHandler.Handle</c>.
+/// Not invoked for batch subscriptions (use <c>event.Metadata</c> there).
 /// </summary>
 public interface IIntegrationEventHandlerBehavior
 {

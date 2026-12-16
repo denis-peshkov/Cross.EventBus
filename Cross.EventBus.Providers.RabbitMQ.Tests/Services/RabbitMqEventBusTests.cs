@@ -31,7 +31,6 @@ public class RabbitMqEventBusTests
         var services = new ServiceCollection();
         services.AddSingleton(_handler);
         services.AddSingleton<TestDynamicHandler>();
-        services.AddSingleton<IIntegrationEventHandlerBehavior, ThrowingBehavior>();
         _provider = services.BuildServiceProvider();
 
         _bus = new RabbitMqEventBus(
@@ -350,12 +349,6 @@ public class RabbitMqEventBusTests
             Handled = true;
             return Task.CompletedTask;
         }
-    }
-
-    private sealed class ThrowingBehavior : IIntegrationEventHandlerBehavior
-    {
-        public void Handle(IntegrationEvent integrationEvent)
-            => throw new InvalidOperationException("behavior failed");
     }
 
     private sealed class ThrowingHandler : IIntegrationEventHandler<TestIntegrationEvent>

@@ -494,8 +494,6 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
                             return;
                         }
 
-                        ProcessEventHandlerBehaviours(serviceProvider, ev);
-
                         if (subscription.IsBatch)
                         {
                             await _batchDispatcher.EnqueueAsync(
@@ -506,6 +504,8 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
                                 .ConfigureAwait(false);
                             return;
                         }
+
+                        ProcessEventHandlerBehaviours(serviceProvider, ev);
 
                         var handlerInstance = serviceProvider.GetService(subscription.HandlerType);
                         if (handlerInstance == null)
@@ -539,19 +539,19 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
 
     private void ProcessEventHandlerBehaviours(IServiceProvider serviceProvider, IntegrationEvent integrationEvent)
     {
-        // TODO: remove try catch after release
         try
         {
-            var handlerBehaviors = serviceProvider.GetServices<IIntegrationEventHandlerBehavior>();
-
-            foreach (var handlerBehavior in handlerBehaviors)
+            foreach (var handlerBehavior in serviceProvider.GetServices<IIntegrationEventHandlerBehavior>())
             {
                 handlerBehavior.Handle(integrationEvent);
             }
         }
         catch (Exception ex)
         {
-            _logger.IntegrationLogError(integrationEvent, ex, $"Error occurred while executing handler behavior for event {integrationEvent.GetType().Name}");
+            _logger.IntegrationLogError(
+                integrationEvent,
+                ex,
+                $"Error occurred while executing handler behavior for event {integrationEvent.GetType().Name}");
         }
     }
 }

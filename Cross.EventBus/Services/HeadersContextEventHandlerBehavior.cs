@@ -1,5 +1,9 @@
 ﻿namespace Cross.EventBus.Services;
 
+/// <summary>
+/// Restores <see cref="IHeadersContextAccessor"/> from event metadata before a single-message handler runs
+/// (inverse of <see cref="HeadersContextEventEnricher"/> on publish).
+/// </summary>
 public class HeadersContextEventHandlerBehavior : IIntegrationEventHandlerBehavior
 {
     private readonly IHeadersContextAccessor _headersContextAccessor;

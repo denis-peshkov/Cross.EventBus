@@ -525,6 +525,8 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
                             return;
                         }
 
+                        ProcessEventHandlerBehaviours(serviceProvider, ev);
+
                         var handlerInstance = serviceProvider.GetService(subscription.HandlerType);
                         if (handlerInstance == null)
                         {
@@ -551,6 +553,24 @@ public class AzureServiceBusEventBus : IEventBusTransport, IAsyncDisposable
             {
                 throw policyResult.FinalException!;
             }
+        }
+    }
+
+    private void ProcessEventHandlerBehaviours(IServiceProvider serviceProvider, IntegrationEvent integrationEvent)
+    {
+        try
+        {
+            foreach (var handlerBehavior in serviceProvider.GetServices<IIntegrationEventHandlerBehavior>())
+            {
+                handlerBehavior.Handle(integrationEvent);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(
+                ex,
+                "Error occurred while executing handler behavior for event {EventName}",
+                integrationEvent.GetType().Name);
         }
     }
 }
