@@ -10,6 +10,7 @@ alwaysApply: true
 - Job **Test**: restore + `dotnet test` (сам соберёт) + Sonar; отдаёт `version_floor` = GitVersion `MajorMinorPatch` и sibling corridor. Отдельного solution Build и binary artifact нет.
 - Каждый `publish-*` — **reusable workflow** `dotnet-multi-async-package.yml` (отдельные job-блоки в UI): **Resolve version** → **Build and pack** → **Tag and NuGet push**.
 - SemVer: floor → per-package bump по тегам `PackageId/v*` (tier major/minor/patch ниже), итог **≥ floor**; нет тегов → **ровно floor**.
+- Подъём `next-version` / `version_floor` выше любого latest `PackageId/v*` → **floor_lift** → patch publish всех пяти даже без path change.
 - Репо-тег `v*` multi-async **не** создаёт (только per-package tags).
 - GitHub Release — **по каждому** package-тегу `PackageId/v*` на SHA publish (не агрегатор `v{floor}`).
 - paths-filter для `eventbus`: только positive globs `Cross.EventBus/**` (+ Tests); **без** `!` exclusions (dorny иначе матчит README/`.github`).

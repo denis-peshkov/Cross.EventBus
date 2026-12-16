@@ -105,6 +105,8 @@ jobs:
       sibling_corridor: ${{ steps.local_feed.outputs.corridor }}
       # Pack SemVer floor = GitVersion MajorMinorPatch (per-package bump must be >= this).
       version_floor: ${{ steps.gitversion.outputs.majorMinorPatch }}
+      # true when any PackageId/v* is missing or < version_floor (next-version bump → republish all five).
+      floor_lift: ${{ steps.floor_lift.outputs.floor_lift }}
     env:
       QUALITY_GATE_WAIT: ${{ github.event_name == 'pull_request' }}
     steps:
@@ -139,6 +141,48 @@ jobs:
         id: gitversion
         uses: gittools/actions/gitversion/execute@v4.7.0
         # defaults to configFilePath: GitVersion.yml (useConfigFile removed in v3+/v4)
+
+      # When next-version / GitVersion floor rises above any package tag, path filters stay false — still must pack+push.
+      - name: Detect version floor lift
+        id: floor_lift
+        env:
+          VERSION_FLOOR: ${{ steps.gitversion.outputs.majorMinorPatch }}
+        run: |
+          set -euo pipefail
+          git fetch --tags --force origin 2>/dev/null || git fetch --tags --force || true
+
+          floor="${VERSION_FLOOR#v}"
+          floor="${floor%%-*}"
+          floor="${floor%%+*}"
+
+          floor_lift=false
+          for prefix in \
+            'Cross.EventBus.Contract/v' \
+            'Cross.EventBus/v' \
+            'Cross.EventBus.Providers.RabbitMQ/v' \
+            'Cross.EventBus.Providers.AzureServiceBus/v' \
+            'Cross.EventBus.IntegrationEventLog/v'
+          do
+            existing="$(
+              git tag -l "${prefix}*" \
+                | sed "s|^${prefix}||" \
+                | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' \
+                | sort -V \
+                | tail -n1 || true
+            )"
+            if [[ -z "${existing}" ]]; then
+              floor_lift=true
+              break
+            fi
+            low="$(printf '%s\n%s\n' "${existing}" "${floor}" | sort -V | head -n1)"
+            if [[ "${existing}" != "${floor}" && "${low}" == "${existing}" ]]; then
+              floor_lift=true
+              break
+            fi
+          done
+
+          echo "floor=${floor} floor_lift=${floor_lift}"
+          echo "floor_lift=${floor_lift}" >> "$GITHUB_OUTPUT"
 
       # Sibling corridor for pack inject = max(Contract tag major, version_floor major); +1 on tag major if breaking_contract.
       # Floor matters when Contract/v* tags are missing but packages publish at GitVersion (>= floor).
@@ -420,7 +464,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.rabbit == 'true' &&
+      (needs.changes.outputs.rabbit == 'true' || needs.build.outputs.floor_lift == 'true') &&
       needs.changes.outputs.breaking_contract != 'true' &&
       needs.changes.outputs.breaking_eventbus != 'true'
     permissions:
@@ -443,7 +487,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.azure == 'true' &&
+      (needs.changes.outputs.azure == 'true' || needs.build.outputs.floor_lift == 'true') &&
       needs.changes.outputs.breaking_contract != 'true' &&
       needs.changes.outputs.breaking_eventbus != 'true'
     permissions:
@@ -466,7 +510,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.iel == 'true' &&
+      (needs.changes.outputs.iel == 'true' || needs.build.outputs.floor_lift == 'true') &&
       needs.changes.outputs.breaking_contract != 'true' &&
       needs.changes.outputs.breaking_eventbus != 'true'
     permissions:
@@ -490,7 +534,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.contract == 'true' &&
+      (needs.changes.outputs.contract == 'true' || needs.build.outputs.floor_lift == 'true') &&
       needs.changes.outputs.breaking_contract != 'true'
     permissions:
       contents: write
@@ -512,7 +556,7 @@ jobs:
     if: |
       always() &&
       needs.build.result == 'success' &&
-      needs.changes.outputs.eventbus == 'true' &&
+      (needs.changes.outputs.eventbus == 'true' || needs.build.outputs.floor_lift == 'true') &&
       needs.changes.outputs.breaking_contract != 'true' &&
       needs.changes.outputs.breaking_eventbus != 'true'
     permissions:
