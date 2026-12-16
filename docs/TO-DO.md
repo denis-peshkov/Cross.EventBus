@@ -8,13 +8,28 @@
 
 ## Высокий (логика / licensing / auth model)
 
+### H12. Outbox hosted dispatcher
+Ядро IEL уже умеет save + `PublishEventsThroughEventBus(transactionId)`, но без фонового publisher события остаются в БД, если хост не вызвал publish после commit. Нужен opt-in `IHostedService` (poll/interval/batch), который забирает pending и публикует через существующий outbox path; README + тесты (успех, сбой брокера → `PublishingFailed`, рестарт).
+
+### H13. Outbox sweep without transactionId
+`RetrieveEventLogsPendingToPublish` / publish завязаны на известный `transactionId`. После краша или отложенного recovery id транзакции часто неизвестен — недоставленные `NotPublished` / `PublishingFailed` не подбираются. Нужна выборка (и publish API) pending **без** фильтра по transactionId (с лимитом/порядком), чтобы dispatcher и ручной recover закрывали всю очередь.
+
+### H14. Outbox reclaim stuck InProgress
+После `MarkEventAsInProgress` краш хоста оставляет строку в `InProgress` навсегда: она не в pending-выборке и не ретраится. Нужен timeout/reclaim (обратно в retry-eligible состояние) с защитой от двойной публикации при живом publisher; тесты на stale `InProgress`.
+
 ---
 
 ## Средний (противоречия / баги контрактов)
 
+### M11. IntegrationEventLog not SqlServer-only
+`IntegrationEventLogService` жёстко поднимает context через `UseSqlServer(dbConnection)`. Хосты на PostgreSQL / другим EF-провайдером не могут честно разделить connection/transaction с outbox. Привязать options/provider к DbContext приложения (или явный factory), не ломая текущий SQL Server path.
+
 ---
 
 ## Низкий (техдолг / несогласованности)
+
+### L2. Outbox Published retention cleanup
+Успешно опубликованные строки копятся без политики очистки. Опциональный purge/archive по возрасту или статусу `Published` (job или API), документированный opt-in — без влияния на pending/retry.
 
 ---
 
