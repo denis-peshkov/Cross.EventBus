@@ -115,6 +115,19 @@ public class InMemoryEventBusSubscriptionsManagerTests
 
     [Test]
     [Category(TestCategory.UNIT)]
+    public void Clear_Should_Clear_EventTypes_For_Reuse()
+    {
+        var manager = new InMemoryEventBusSubscriptionsManager();
+        manager.AddSubscription<TestIntegrationEvent, TestIntegrationEventHandler>();
+        manager.GetEventTypeByName(nameof(TestIntegrationEvent)).Should().Be(typeof(TestIntegrationEvent));
+
+        manager.Clear();
+
+        manager.GetEventTypeByName(nameof(TestIntegrationEvent)).Should().BeNull();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
     public void Remove_Dynamic_Subscription_Should_Unregister_Handler()
     {
         const string eventName = "CustomDynamicEvent";

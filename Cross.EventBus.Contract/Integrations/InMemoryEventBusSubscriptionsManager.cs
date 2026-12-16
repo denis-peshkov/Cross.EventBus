@@ -18,7 +18,11 @@ public class InMemoryEventBusSubscriptionsManager : IEventBusSubscriptionsManage
         => !_handlers.Keys.Any();
 
     public void Clear()
-        => _handlers.Clear();
+    {
+        _handlers.Clear();
+        // Keep type registry in sync so a reused singleton does not resolve stale event types after dispose.
+        _eventTypes.Clear();
+    }
 
     public void AddDynamicSubscription<TIntegrationEventHandler>(string eventName)
         where TIntegrationEventHandler : IDynamicIntegrationEventHandler

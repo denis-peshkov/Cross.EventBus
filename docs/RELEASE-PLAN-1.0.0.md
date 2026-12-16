@@ -24,7 +24,7 @@
 ## Высокий (логика / licensing / auth model)
 
 ### H9. Subscriptions manager Clear / event key
-⬜ `Clear()` should clear `_eventTypes` if reuse is supported; `GetEventKey` by simple name can collide across namespaces.
+⬜ `GetEventKey` by simple name can collide across namespaces. (`Clear()` → `_eventTypes` → ✅ #H9.1)
 
 ### H10. Packaged nuspec dependency groups
 ⬜ Empty `config.nuspec` `<dependencies>` across Contract / EventBus / Rabbit / ASB / IEL — confirm pack path fills groups; fix if consumers miss `Cross.Headers` / Logging / EF refs.
@@ -92,6 +92,7 @@
 
 | # | Суть |
 |---|---|
+| ✅ #H9.1 Subscriptions Clear clears event types | `InMemoryEventBusSubscriptionsManager.Clear()` clears `_eventTypes` with `_handlers` so reuse after dispose has no stale type map |
 | ✅ #H8.3 PublishingFailed recoverable | `RetrieveEventLogsPendingToPublish` includes `PublishingFailed` with `NotPublished` so `PublishEventsThroughEventBus` can retry |
 | ✅ #H8.2 ResilientTransaction replay + outbox idempotency | Retry rehydrates rolled-back Unchanged→Added/Modified; `SaveEvent` idempotent by `IntegrationEvent.Id` (PK), not TransactionId |
 | ✅ #H8.1 Outbox event-type discovery | Resolve by FullName / short name among `IntegrationEvent` assignable types — not `EndsWith("IntegrationEvent")` |
