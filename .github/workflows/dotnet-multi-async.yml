@@ -70,14 +70,11 @@ jobs:
             contract:
               - 'Cross.EventBus.Contract/**'
               - 'Cross.EventBus.Contract.Tests/**'
+            # Positive globs only: dorny `!` exclusions make the filter match unrelated paths
+            # (README, .github, …). Sibling folders are already outside Cross.EventBus/**.
             eventbus:
               - 'Cross.EventBus/**'
               - 'Cross.EventBus.Tests/**'
-              # Guard against accidental prefix overlap with sibling package folders.
-              - '!Cross.EventBus.Contract/**'
-              - '!Cross.EventBus.Providers.RabbitMQ/**'
-              - '!Cross.EventBus.Providers.AzureServiceBus/**'
-              - '!Cross.EventBus.IntegrationEventLog/**'
             rabbit:
               - 'Cross.EventBus.Providers.RabbitMQ/**'
               - 'Cross.EventBus.Providers.RabbitMQ.Tests/**'
@@ -526,7 +523,7 @@ jobs:
     secrets:
       TAGTOKEN: ${{ secrets.TAGTOKEN }}
 
-  # After successful publish on master: one GitHub Release at v{version_floor} listing package tags at this SHA.
+  # After successful publish on master: one GitHub Release per package tag at this SHA (not v{floor}).
   create-github-release:
     name: Create GitHub Release
     needs:
@@ -588,15 +585,12 @@ jobs:
           fetch-tags: true
           persist-credentials: false
 
-      - name: Create or update release v{version_floor}
+      - name: Create or update per-package GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.TAGTOKEN }}
-          VERSION_FLOOR: ${{ needs.build.outputs.version_floor }}
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
-          floor="${VERSION_FLOOR#v}"
-          release_tag="v${floor}"
 
           mapfile -t package_tags < <(
             git tag --points-at "${SHA}" \
@@ -606,28 +600,29 @@ jobs:
           )
 
           if [[ ${#package_tags[@]} -eq 0 ]]; then
-            echo "No Cross.EventBus* tags at ${SHA}; skip GitHub Release."
+            echo "No Cross.EventBus* tags at ${SHA}; skip GitHub Releases."
             exit 0
           fi
 
-          {
-            echo "Packages published in this build (\`${SHA:0:7}\`):"
-            echo
-            for tag in "${package_tags[@]}"; do
-              pkg="${tag%/v*}"
-              ver="${tag##*/v}"
-              echo "- \`${tag}\` → [NuGet](https://www.nuget.org/packages/${pkg}/${ver})"
-            done
-          } > notes.md
+          for tag in "${package_tags[@]}"; do
+            pkg="${tag%/v*}"
+            ver="${tag##*/v}"
+            {
+              echo "NuGet: [${pkg} ${ver}](https://www.nuget.org/packages/${pkg}/${ver})"
+              echo
+              echo "Commit: \`${SHA}\`"
+            } > notes.md
 
-          if gh release view "${release_tag}" >/dev/null 2>&1; then
-            gh release edit "${release_tag}" \
-              --target "${SHA}" \
-              --title "${release_tag}" \
-              --notes-file notes.md
-          else
-            gh release create "${release_tag}" \
-              --target "${SHA}" \
-              --title "${release_tag}" \
-              --notes-file notes.md
-          fi
+            if gh release view "${tag}" >/dev/null 2>&1; then
+              gh release edit "${tag}" \
+                --target "${SHA}" \
+                --title "${tag}" \
+                --notes-file notes.md
+            else
+              gh release create "${tag}" \
+                --target "${SHA}" \
+                --title "${tag}" \
+                --notes-file notes.md
+            fi
+            echo "Release ready: ${tag}"
+          done

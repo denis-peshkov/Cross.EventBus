@@ -11,6 +11,8 @@ alwaysApply: true
 - Каждый `publish-*` — **reusable workflow** `dotnet-multi-async-package.yml` (отдельные job-блоки в UI): **Resolve version** → **Build and pack** → **Tag and NuGet push**.
 - SemVer: floor → per-package bump по тегам `PackageId/v*` (tier major/minor/patch ниже), итог **≥ floor**; нет тегов → **ровно floor**.
 - Репо-тег `v*` multi-async **не** создаёт (только per-package tags).
+- GitHub Release — **по каждому** package-тегу `PackageId/v*` на SHA publish (не агрегатор `v{floor}`).
+- paths-filter для `eventbus`: только positive globs `Cross.EventBus/**` (+ Tests); **без** `!` exclusions (dorny иначе матчит README/`.github`).
 
 ## Sibling dependencies
 
