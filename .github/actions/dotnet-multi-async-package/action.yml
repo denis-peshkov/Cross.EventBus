@@ -1,0 +1,112 @@
+# Composite template (not a workflow): bump per-package SemVer, pack, optional tag + NuGet push.
+# Called from steps in .github/workflows/dotnet-multi-async.yml.
+name: Pack async package
+description: Bump per-package SemVer, nuget pack, optional git tag and NuGet push
+
+inputs:
+  package_id:
+    required: true
+    description: NuGet package id
+  nuspec:
+    required: true
+    description: Path to config.nuspec
+  tag_prefix:
+    required: true
+    description: 'Git tag prefix, e.g. Cross.EventBus.Providers.RabbitMQ/v'
+  bump:
+    required: true
+    description: 'major | minor | patch'
+  artifact_name:
+    required: true
+    description: build job artifact name with bin/Release and nuspec
+  sibling_corridor:
+    required: true
+    description: 'SemVer corridor for Cross.EventBus* sibling deps in nuspec, e.g. [1.0.0,2.0.0)'
+
+runs:
+  using: composite
+  # Caller job must set permissions: # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#defining-access-for-the-github_token-scopes
+  #   contents: write
+  #   id-token: write
+  # Set on the caller job
+  # runs-on: ubuntu-22.04 # ubuntu-latest
+  # Caller step must pass env TAGTOKEN: ${{ secrets.TAGTOKEN }} (not an input — secrets stay out of with:).
+  steps:
+
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # Disabling shallow clones is recommended for improving the relevancy of reporting
+          # Avoid persisting GITHUB_TOKEN so tag push can authenticate as TAGTOKEN (admin ruleset bypass).
+          persist-credentials: false
+
+      # Fresh runner has sources only (checkout); DLL for nuget pack come from build job artifact.
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+
+      - name: Setup NuGet
+        uses: NuGet/setup-nuget@v2.0.0
+
+      - name: Next SemVer from per-package tags
+        id: semver
+        uses: mathieudutour/github-tag-action@v6.2
+        with:
+          github_token: ${{ github.token }}
+          tag_prefix: ${{ inputs.tag_prefix }}
+          default_bump: ${{ inputs.bump }}
+          default_version: 0.0.0
+          release_branches: master
+          dry_run: true
+
+      # Fill nuspec <dependencies> from external PackageReference in csproj (committed nuspecs stay empty of siblings).
+      - name: Update nuspec dependencies
+        uses: denis-peshkov/update-nuspec-action@v3
+
+      # Must run after update-nuspec — that step rewrites deps from csproj and would drop ProjectReference siblings.
+      - name: Inject sibling nuspec dependency corridors
+        shell: bash
+        run: bash .github/workflows/scripts/inject-sibling-nuspec-deps.sh "${{ inputs.sibling_corridor }}"
+
+      - name: Nuget Pack
+        shell: bash
+        run: nuget pack ${{ inputs.nuspec }} -Symbols -Version ${{ steps.semver.outputs.new_version }}
+
+      - name: Create per-package tag
+        if: github.ref == 'refs/heads/master' && steps.semver.outputs.new_version != ''
+        shell: bash
+        run: git tag ${{ inputs.tag_prefix }}${{ steps.semver.outputs.new_version }}
+
+      - name: Push per-package git Tag
+        if: >
+          github.ref == 'refs/heads/master' &&
+          steps.semver.outputs.new_version != ''
+        shell: bash
+        run: >
+          git config --global user.name 'Denis Peshkov' &&
+          git config --global user.email 'denis.peshkov@outlook.com' &&
+          git remote set-url origin https://x-access-token:${TAGTOKEN}@github.com/${{ github.repository }} &&
+          git push origin ${{ inputs.tag_prefix }}${{ steps.semver.outputs.new_version }}
+
+      - name: NuGet Login (OIDC → temp API key)
+        if: >
+          github.ref == 'refs/heads/master' ||
+          startsWith(github.ref, 'refs/heads/release/') ||
+          startsWith(github.ref, 'refs/heads/hotfix/') ||
+          github.ref == 'refs/heads/dev'
+        uses: NuGet/login@v1
+        id: nuget-login
+        with:
+          user: peshkov
+
+      - name: Nuget Push
+        if: >
+          github.ref == 'refs/heads/master' ||
+          startsWith(github.ref, 'refs/heads/release/') ||
+          startsWith(github.ref, 'refs/heads/hotfix/') ||
+          github.ref == 'refs/heads/dev'
+        shell: bash
+        run: >
+          nuget push **/${{ inputs.package_id }}.${{ steps.semver.outputs.new_version }}.symbols.nupkg
+          -ApiKey ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+          -Source https://api.nuget.org/v3/index.json
+          -SkipDuplicate

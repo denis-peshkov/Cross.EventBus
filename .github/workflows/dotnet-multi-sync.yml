@@ -1,0 +1,217 @@
+# This workflow will build a .NET project
+# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-net
+name: .NET (multi-sync)
+
+on:
+  push:
+    branches:
+      - master
+      - release/*
+      - hotfix/*
+      - dev
+      - feature/*
+      - fix/*
+      - chore/*
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches:
+      - master
+      - release/*
+      - hotfix/*
+      - dev
+  workflow_dispatch: # allows manual runs from the Actions tab
+
+jobs:
+  build:
+    name: Build and test
+    permissions: # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#defining-access-for-the-github_token-scopes
+      contents: write
+      id-token: write
+
+    env:
+      BUILD_CONFIG: 'Release'
+      SOLUTION: 'Cross.EventBus.slnx'
+      QUALITY_GATE_WAIT: ${{ github.event_name == 'pull_request' }}
+      # Sibling corridors for packed nuspec come from SemVer major (inject-sibling-nuspec-deps.sh), not from csproj.
+
+    runs-on: ubuntu-22.04 # ubuntu-latest
+
+    steps:
+
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # Disabling shallow clones is recommended for improving the relevancy of reporting
+          # Avoid persisting GITHUB_TOKEN so tag push can authenticate as TAGTOKEN (admin ruleset bypass).
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            7.0.x
+            8.0.x
+            9.0.x
+            10.0.x
+            11.0.x
+
+      - name: Setup NuGet
+        uses: NuGet/setup-nuget@v2.0.0
+
+      - name: Setup GitVersion
+        # v1.x only allows GV >=5.2 <6.1; 6.8.x needs actions v4.7.x
+        # https://github.com/GitTools/actions/blob/main/docs/versions.md
+        uses: gittools/actions/gitversion/setup@v4.7.0
+        with:
+          versionSpec: 6.8.2
+
+      - name: Determine Version
+        uses: gittools/actions/gitversion/execute@v4.7.0
+        # defaults to configFilePath: GitVersion.yml (useConfigFile removed in v3+/v4)
+
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: Build
+        env:
+          # Avoid MSBuild -p comma/semicolon split and bash metacharacters in Description.
+          ASSEMBLY_DESCRIPTION: 'Cross.EventBus integration-event bus for .NET (facade + RabbitMQ/Azure transports). See nuget.org/packages/Cross.EventBus'
+        run: |
+          dotnet build "$SOLUTION" --configuration "$BUILD_CONFIG" --no-restore \
+            -p:Configuration=$BUILD_CONFIG \
+            -p:Version=${GitVersion_SemVer} \
+            -p:AssemblyVersion=${GitVersion_AssemblySemVer} \
+            -p:FileVersion=${GitVersion_AssemblySemFileVer} \
+            -p:InformationalVersion="${GitVersion_InformationalVersion}" \
+            -p:Company="Denis Peshkov" \
+            -p:Product="Cross.EventBus" \
+            -p:Description="$ASSEMBLY_DESCRIPTION" \
+            -p:RepositoryUrl="https://github.com/denis-peshkov/Cross.EventBus.git" \
+            -p:RepositoryType=git \
+            -p:CLSCompliant=true \
+            -p:NeutralLanguage=en
+
+      - name: Run tests
+        run: >
+          dotnet test /p:Configuration=$BUILD_CONFIG
+          --no-restore
+          --no-build
+          --verbosity normal
+          --collect:"XPlat Code Coverage"
+          --results-directory ./TestResults
+          --
+          DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+
+      - name: SonarQube Scan
+        uses: sonarsource/sonarcloud-github-action@v5 # Ex: v4.0.0, See the latest version at https://github.com/marketplace/actions/sonarcloud-scan
+        with:
+          args: >
+            -Dsonar.organization=denis-peshkov
+            -Dsonar.projectKey=Cross.EventBus
+            -Dsonar.projectName=Cross.EventBus
+            -Dsonar.cs.opencover.reportsPaths=TestResults/**/coverage.opencover.xml
+            -Dsonar.sources=Cross.EventBus.Contract/,Cross.EventBus/,Cross.EventBus.Providers.RabbitMQ/,Cross.EventBus.Providers.AzureServiceBus/,Cross.EventBus.IntegrationEventLog/
+            -Dsonar.tests=Cross.EventBus.Contract.Tests/,Cross.EventBus.Tests/,Cross.EventBus.Providers.RabbitMQ.Tests/,Cross.EventBus.Providers.AzureServiceBus.Tests/,Cross.EventBus.IntegrationEventLog.Tests/
+            -Dsonar.qualitygate.wait=${{ env.QUALITY_GATE_WAIT }}
+            -Dsonar.verbose=true
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+      # Fill nuspec <dependencies> from external PackageReference in csproj (committed nuspecs stay empty of siblings).
+      - name: Update nuspec dependencies
+        uses: denis-peshkov/update-nuspec-action@v3
+
+      # Must run after update-nuspec — that step rewrites deps from csproj and would drop ProjectReference siblings.
+      - name: Inject sibling nuspec dependency corridors
+        env:
+          SEM_VER: ${{ env.semVer }}
+        run: |
+          set -euo pipefail
+          # Corridor [major.0.0, nextMajor.0.0) from packed SemVer major.
+          major="${SEM_VER%%.*}"
+          major="${major:-0}"
+          next=$((major + 1))
+          corridor="[${major}.0.0,${next}.0.0)"
+          bash .github/workflows/scripts/inject-sibling-nuspec-deps.sh "$corridor"
+
+      - name: Nuget Pack
+        run: |
+          set -euo pipefail
+          nuget pack Cross.EventBus.Contract/config.nuspec -Symbols -Version ${{ env.semVer }}
+          nuget pack Cross.EventBus/config.nuspec -Symbols -Version ${{ env.semVer }}
+          nuget pack Cross.EventBus.Providers.RabbitMQ/config.nuspec -Symbols -Version ${{ env.semVer }}
+          nuget pack Cross.EventBus.Providers.AzureServiceBus/config.nuspec -Symbols -Version ${{ env.semVer }}
+          nuget pack Cross.EventBus.IntegrationEventLog/config.nuspec -Symbols -Version ${{ env.semVer }}
+
+      # Git tags: only stable SemVer on master (release/hotfix without auto v* tag).
+      # Idempotent on rerun: accept existing tag only when it points at this commit; never overwrite.
+      - name: Create git Tag
+        if: >
+          !contains(env.semVer, '-') &&
+          github.ref == 'refs/heads/master'
+        run: |
+          if git rev-parse -q --verify "refs/tags/v${{ env.semVer }}" >/dev/null; then
+            EXISTING="$(git rev-list -n 1 "refs/tags/v${{ env.semVer }}")"
+            if [ "${EXISTING}" = "${{ github.sha }}" ]; then
+              echo "Tag v${{ env.semVer }} already points at ${{ github.sha }}; skipping create."
+              exit 0
+            fi
+            echo "::error::Tag v${{ env.semVer }} already exists at ${EXISTING}, expected ${{ github.sha }}. Refusing to overwrite."
+            exit 1
+          fi
+          git tag v${{ env.semVer }}
+
+      - name: Push git Tag
+        if: >
+          !contains(env.semVer, '-') &&
+          github.ref == 'refs/heads/master'
+        run: |
+          git config --global user.name 'Denis Peshkov'
+          git config --global user.email 'denis.peshkov@outlook.com'
+          git remote set-url origin https://x-access-token:${{ secrets.TAGTOKEN }}@github.com/${{ github.repository }}
+          # Prefer remote tip when present so a partial create+failed-push rerun stays safe.
+          LS_OUT="$(git ls-remote --tags origin "refs/tags/v${{ env.semVer }}" "refs/tags/v${{ env.semVer }}^{}" || true)"
+          if [ -n "${LS_OUT}" ]; then
+            # Annotated → peeled ^{} commit; lightweight → tag tip.
+            REMOTE="$(printf '%s\n' "${LS_OUT}" | awk '/\^\{\}$/ { print $1; exit }')"
+            [ -n "${REMOTE}" ] || REMOTE="$(printf '%s\n' "${LS_OUT}" | awk '{ print $1; exit }')"
+            if [ "${REMOTE}" = "${{ github.sha }}" ]; then
+              echo "Remote tag v${{ env.semVer }} already points at ${{ github.sha }}; skipping push."
+              exit 0
+            fi
+            echo "::error::Remote tag v${{ env.semVer }} already exists at ${REMOTE}, expected ${{ github.sha }}. Refusing to overwrite."
+            exit 1
+          fi
+          git push origin v${{ env.semVer }}
+
+      - name: NuGet login (OIDC → temp API key)
+        if: >
+          github.ref == 'refs/heads/master' ||
+          startsWith(github.ref, 'refs/heads/release/') ||
+          startsWith(github.ref, 'refs/heads/hotfix/') ||
+          github.ref == 'refs/heads/dev'
+        uses: NuGet/login@v1
+        id: nuget-login
+        with:
+          user: peshkov
+
+      - name: Nuget Push
+        if: >
+          github.ref == 'refs/heads/master' ||
+          startsWith(github.ref, 'refs/heads/release/') ||
+          startsWith(github.ref, 'refs/heads/hotfix/') ||
+          github.ref == 'refs/heads/dev'
+        run: |
+          set -euo pipefail
+          for pkg in \
+            Cross.EventBus.Contract \
+            Cross.EventBus \
+            Cross.EventBus.Providers.RabbitMQ \
+            Cross.EventBus.Providers.AzureServiceBus \
+            Cross.EventBus.IntegrationEventLog
+          do
+            nuget push "**/${pkg}.${{ env.semVer }}.symbols.nupkg" \
+              -ApiKey ${{ steps.nuget-login.outputs.NUGET_API_KEY }} \
+              -Source "https://api.nuget.org/v3/index.json" \
+              -SkipDuplicate
+          done

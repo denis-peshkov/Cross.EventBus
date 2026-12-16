@@ -1,0 +1,589 @@
+# Multi-package async versioning — declarative jobs + if (no planning scripts).
+#
+# Sibling packages: ProjectReference in solution; SemVer corridors injected into config.nuspec only on GitHub pack.
+# Publish SemVer from per-package tags.
+#
+# Publish set = package paths-filter only (Providers never match Contract/EventBus).
+#
+# Breaking — mutually exclusive tiers (evaluate top-down; at most one fires).
+# Not three independent flags. BREAKING.md alone never publishes.
+#   1) Contract path + BREAKING.md
+#        → major +1 on all five
+#   2) else EventBus path + BREAKING.md + !Contract path
+#        → EventBus + leaf cascade: major unchanged, minor +1
+#   3) else BREAKING.md + !Contract + !EventBus
+#        → patch on changed leaf only
+#   else: patch on packages whose paths changed.
+#
+# Prefer enabling either this workflow OR dotnet-multi-sync.yml, not both.
+name: .NET (multi-async)
+
+on:
+  push:
+    branches:
+      - master
+      - release/*
+      - hotfix/*
+      - dev
+      - feature/*
+      - fix/*
+      - chore/*
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches:
+      - master
+      - release/*
+      - hotfix/*
+      - dev
+  workflow_dispatch: # allows manual runs from the Actions tab
+
+env:
+  BUILD_CONFIG: 'Release'
+  SOLUTION: 'Cross.EventBus.slnx'
+
+jobs:
+  changes:
+    name: Detect package paths
+    runs-on: ubuntu-22.04 # ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      contract: ${{ steps.filter.outputs.contract }}
+      eventbus: ${{ steps.filter.outputs.eventbus }}
+      rabbit: ${{ steps.filter.outputs.rabbit }}
+      azure: ${{ steps.filter.outputs.azure }}
+      iel: ${{ steps.filter.outputs.iel }}
+      # Exclusive breaking tiers (contract > eventbus > leaf). Outputs are mutually exclusive by construction.
+      breaking_contract: ${{ steps.filter.outputs.contract == 'true' && steps.filter.outputs.breaking_doc == 'true' }}
+      breaking_eventbus: ${{ steps.filter.outputs.eventbus == 'true' && steps.filter.outputs.contract != 'true' && steps.filter.outputs.breaking_doc == 'true' }}
+      breaking_leaf: ${{ steps.filter.outputs.breaking_doc == 'true' && steps.filter.outputs.contract != 'true' && steps.filter.outputs.eventbus != 'true' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            contract:
+              - 'Cross.EventBus.Contract/**'
+              - 'Cross.EventBus.Contract.Tests/**'
+            eventbus:
+              - 'Cross.EventBus/**'
+              - 'Cross.EventBus.Tests/**'
+              # Guard against accidental prefix overlap with sibling package folders.
+              - '!Cross.EventBus.Contract/**'
+              - '!Cross.EventBus.Providers.RabbitMQ/**'
+              - '!Cross.EventBus.Providers.AzureServiceBus/**'
+              - '!Cross.EventBus.IntegrationEventLog/**'
+            rabbit:
+              - 'Cross.EventBus.Providers.RabbitMQ/**'
+              - 'Cross.EventBus.Providers.RabbitMQ.Tests/**'
+            azure:
+              - 'Cross.EventBus.Providers.AzureServiceBus/**'
+              - 'Cross.EventBus.Providers.AzureServiceBus.Tests/**'
+            iel:
+              - 'Cross.EventBus.IntegrationEventLog/**'
+              - 'Cross.EventBus.IntegrationEventLog.Tests/**'
+            breaking_doc:
+              - 'docs/BREAKING.md'
+
+  build:
+    name: Build and test
+    permissions:
+      contents: read
+    needs: changes
+    runs-on: ubuntu-22.04 # ubuntu-latest
+    # Corridor for pack jobs: inject siblings into nuspec after update-nuspec (not needed for restore/build).
+    outputs:
+      sibling_corridor: ${{ steps.local_feed.outputs.corridor }}
+    env:
+      QUALITY_GATE_WAIT: ${{ github.event_name == 'pull_request' }}
+      ASSEMBLY_DESCRIPTION: 'Cross.EventBus integration-event bus for .NET. Facade plus RabbitMQ and Azure transports. See nuget.org/packages/Cross.EventBus'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # Disabling shallow clones is recommended for improving the relevancy of reporting
+          fetch-tags: true # Contract/v* tags drive sibling corridor major for pack inject
+          # Avoid persisting GITHUB_TOKEN so tag push can authenticate as TAGTOKEN (admin ruleset bypass).
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            7.0.x
+            8.0.x
+            9.0.x
+            10.0.x
+            11.0.x
+
+      - name: Setup NuGet
+        uses: NuGet/setup-nuget@v2.0.0
+
+      - name: Setup GitVersion
+        # v1.x only allows GV >=5.2 <6.1; 6.8.x needs actions v4.7.x
+        # https://github.com/GitTools/actions/blob/main/docs/versions.md
+        uses: gittools/actions/gitversion/setup@v4.7.0
+        with:
+          versionSpec: 6.8.2
+
+      - name: Determine Version
+        uses: gittools/actions/gitversion/execute@v4.7.0
+        # defaults to configFilePath: GitVersion.yml (useConfigFile removed in v3+/v4)
+
+      # Sibling corridor for pack inject = Contract major from tags (+1 if breaking_contract).
+      # Passed to dotnet-multi-async-package (inject runs there after update-nuspec). Not used for restore/build.
+      - name: Compute sibling package corridor
+        id: local_feed
+        env:
+          BREAKING_CONTRACT: ${{ needs.changes.outputs.breaking_contract }}
+          BREAKING_EVENTBUS: ${{ needs.changes.outputs.breaking_eventbus }}
+          BREAKING_LEAF: ${{ needs.changes.outputs.breaking_leaf }}
+        run: |
+          set -euo pipefail
+
+          echo "breaking_contract=${BREAKING_CONTRACT} breaking_eventbus=${BREAKING_EVENTBUS} breaking_leaf=${BREAKING_LEAF}"
+
+          git fetch --tags --force origin 2>/dev/null || git fetch --tags --force || true
+
+          # Highest major among Cross.EventBus.Contract/vM.m.p tags (default 0 when none).
+          current_major="$(
+            git tag -l 'Cross.EventBus.Contract/v*' \
+              | sed -n 's|^Cross\.EventBus\.Contract/v\([0-9][0-9]*\)\..*$|\1|p' \
+              | sort -n \
+              | tail -n1
+          )"
+          current_major="${current_major:-0}"
+
+          # Only Contract BREAKING opens the next major corridor for sibling deps in packed nuspec.
+          if [[ "${BREAKING_CONTRACT}" == "true" ]]; then
+            major=$((current_major + 1))
+          else
+            major="${current_major}"
+          fi
+
+          local_ver="${major}.0.0"
+          next_major=$((major + 1))
+          corridor="[${local_ver},${next_major}.0.0)"
+          echo "Contract tag major=${current_major} → local_ver=${local_ver} corridor=${corridor}"
+          echo "corridor=${corridor}" >> "$GITHUB_OUTPUT"
+
+      # ProjectReference graph — no local artifacts/nuget bootstrap required.
+      - name: Restore dependencies
+        run: dotnet restore
+
+      - name: Build
+        # | + \ : same indent; run: > with deeper -p: lines keeps newlines → bash 127 on -p:…
+        run: |
+          dotnet build "$SOLUTION" -c "$BUILD_CONFIG" --no-restore \
+            -p:Configuration="$BUILD_CONFIG" \
+            -p:Version="${GitVersion_SemVer}" \
+            -p:AssemblyVersion="${GitVersion_AssemblySemVer}" \
+            -p:FileVersion="${GitVersion_AssemblySemFileVer}" \
+            -p:InformationalVersion="${GitVersion_InformationalVersion}" \
+            -p:Company="Denis Peshkov" \
+            -p:Product="Cross.EventBus" \
+            -p:Description="$ASSEMBLY_DESCRIPTION" \
+            -p:RepositoryUrl="https://github.com/denis-peshkov/Cross.EventBus.git" \
+            -p:RepositoryType=git \
+            -p:CLSCompliant=true \
+            -p:NeutralLanguage=en
+
+      - name: Run tests
+        run: |
+          dotnet test -c "$BUILD_CONFIG" \
+            --no-restore \
+            --no-build \
+            --verbosity normal \
+            --collect:"XPlat Code Coverage" \
+            --results-directory ./TestResults \
+            -- \
+            DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+
+      - name: SonarQube Scan
+        uses: sonarsource/sonarcloud-github-action@v5 # Ex: v4.0.0, See the latest version at https://github.com/marketplace/actions/sonarcloud-scan
+        with:
+          args: >
+            -Dsonar.organization=denis-peshkov
+            -Dsonar.projectKey=Cross.EventBus
+            -Dsonar.projectName=Cross.EventBus
+            -Dsonar.cs.opencover.reportsPaths=TestResults/**/coverage.opencover.xml
+            -Dsonar.sources=Cross.EventBus.Contract/,Cross.EventBus/,Cross.EventBus.Providers.RabbitMQ/,Cross.EventBus.Providers.AzureServiceBus/,Cross.EventBus.IntegrationEventLog/
+            -Dsonar.tests=Cross.EventBus.Contract.Tests/,Cross.EventBus.Tests/,Cross.EventBus.Providers.RabbitMQ.Tests/,Cross.EventBus.Providers.AzureServiceBus.Tests/,Cross.EventBus.IntegrationEventLog.Tests/
+            -Dsonar.qualitygate.wait=${{ env.QUALITY_GATE_WAIT }}
+            -Dsonar.verbose=true
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+      # Pack jobs re-run update-nuspec + sibling inject on the runner; artifact only needs binaries (+ nuspec as baseline).
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-binaries
+          path: |
+            **/bin/Release/**
+            **/config.nuspec
+          if-no-files-found: error
+
+  # ---- Contract BREAKING → major (all five) ----
+  publish-cb-contract:
+    name: BREAKING Contract → major Contract
+    needs: [changes, build]
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      needs.changes.outputs.breaking_contract == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      # Required so the runner can resolve the local composite action (action.yml).
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.Contract
+          nuspec: Cross.EventBus.Contract/config.nuspec
+          tag_prefix: Cross.EventBus.Contract/v
+          bump: major
+          artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+
+  publish-cb-eventbus:
+    name: BREAKING Contract → major EventBus
+    needs: [changes, build]
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      needs.changes.outputs.breaking_contract == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      # Required so the runner can resolve the local composite action (action.yml).
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus
+          nuspec: Cross.EventBus/config.nuspec
+          tag_prefix: Cross.EventBus/v
+          bump: major
+          artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+
+  publish-cb-rabbit:
+    name: BREAKING Contract → major RabbitMQ
+    needs: [changes, build]
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      needs.changes.outputs.breaking_contract == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      # Required so the runner can resolve the local composite action (action.yml).
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.Providers.RabbitMQ
+          nuspec: Cross.EventBus.Providers.RabbitMQ/config.nuspec
+          tag_prefix: Cross.EventBus.Providers.RabbitMQ/v
+          bump: major
+          artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+
+  publish-cb-azure:
+    name: BREAKING Contract → major Azure
+    needs: [changes, build]
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      needs.changes.outputs.breaking_contract == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      # Required so the runner can resolve the local composite action (action.yml).
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.Providers.AzureServiceBus
+          nuspec: Cross.EventBus.Providers.AzureServiceBus/config.nuspec
+          tag_prefix: Cross.EventBus.Providers.AzureServiceBus/v
+          bump: major
+          artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+
+  publish-cb-iel:
+    name: BREAKING Contract → major IEL
+    needs: [changes, build]
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      needs.changes.outputs.breaking_contract == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      # Required so the runner can resolve the local composite action (action.yml).
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.IntegrationEventLog
+          nuspec: Cross.EventBus.IntegrationEventLog/config.nuspec
+          tag_prefix: Cross.EventBus.IntegrationEventLog/v
+          bump: major
+          artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+
+  # ---- EventBus BREAKING (no Contract) → EventBus + leaves: minor +1 ----
+  publish-eb-eventbus:
+    name: BREAKING EventBus → minor EventBus
+    needs: [changes, build]
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      needs.changes.outputs.breaking_eventbus == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      # Required so the runner can resolve the local composite action (action.yml).
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus
+          nuspec: Cross.EventBus/config.nuspec
+          tag_prefix: Cross.EventBus/v
+          bump: minor
+          artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+
+  publish-eb-rabbit:
+    name: BREAKING EventBus → minor RabbitMQ
+    needs: [changes, build]
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      needs.changes.outputs.breaking_eventbus == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      # Required so the runner can resolve the local composite action (action.yml).
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.Providers.RabbitMQ
+          nuspec: Cross.EventBus.Providers.RabbitMQ/config.nuspec
+          tag_prefix: Cross.EventBus.Providers.RabbitMQ/v
+          bump: minor
+          artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+
+  publish-eb-azure:
+    name: BREAKING EventBus → minor Azure
+    needs: [changes, build]
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      needs.changes.outputs.breaking_eventbus == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      # Required so the runner can resolve the local composite action (action.yml).
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.Providers.AzureServiceBus
+          nuspec: Cross.EventBus.Providers.AzureServiceBus/config.nuspec
+          tag_prefix: Cross.EventBus.Providers.AzureServiceBus/v
+          bump: minor
+          artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+
+  publish-eb-iel:
+    name: BREAKING EventBus → minor IEL
+    needs: [changes, build]
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      needs.changes.outputs.breaking_eventbus == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      # Required so the runner can resolve the local composite action (action.yml).
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.IntegrationEventLog
+          nuspec: Cross.EventBus.IntegrationEventLog/config.nuspec
+          tag_prefix: Cross.EventBus.IntegrationEventLog/v
+          bump: minor
+          artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+
+  # ---- Leaves (path changed): patch; excluded when contract/eventbus breaking ----
+  # breaking_leaf (BREAKING.md without Contract/EventBus paths) → also patch on that leaf.
+  publish-rabbit:
+    name: Publish RabbitMQ (leaf)
+    needs: [changes, build]
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      needs.changes.outputs.rabbit == 'true' &&
+      needs.changes.outputs.breaking_contract != 'true' &&
+      needs.changes.outputs.breaking_eventbus != 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      # Required so the runner can resolve the local composite action (action.yml).
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.Providers.RabbitMQ
+          nuspec: Cross.EventBus.Providers.RabbitMQ/config.nuspec
+          tag_prefix: Cross.EventBus.Providers.RabbitMQ/v
+          bump: patch
+          artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+
+  publish-azure:
+    name: Publish Azure (leaf)
+    needs: [changes, build]
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      needs.changes.outputs.azure == 'true' &&
+      needs.changes.outputs.breaking_contract != 'true' &&
+      needs.changes.outputs.breaking_eventbus != 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      # Required so the runner can resolve the local composite action (action.yml).
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.Providers.AzureServiceBus
+          nuspec: Cross.EventBus.Providers.AzureServiceBus/config.nuspec
+          tag_prefix: Cross.EventBus.Providers.AzureServiceBus/v
+          bump: patch
+          artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+
+  publish-iel:
+    name: Publish IEL (leaf)
+    needs: [changes, build]
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      needs.changes.outputs.iel == 'true' &&
+      needs.changes.outputs.breaking_contract != 'true' &&
+      needs.changes.outputs.breaking_eventbus != 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      # Required so the runner can resolve the local composite action (action.yml).
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.IntegrationEventLog
+          nuspec: Cross.EventBus.IntegrationEventLog/config.nuspec
+          tag_prefix: Cross.EventBus.IntegrationEventLog/v
+          bump: patch
+          artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+
+  # ---- Non-breaking Contract / EventBus only ----
+  publish-contract-patch:
+    name: Publish Contract (patch)
+    needs: [changes, build]
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      needs.changes.outputs.contract == 'true' &&
+      needs.changes.outputs.breaking_contract != 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      # Required so the runner can resolve the local composite action (action.yml).
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus.Contract
+          nuspec: Cross.EventBus.Contract/config.nuspec
+          tag_prefix: Cross.EventBus.Contract/v
+          bump: patch
+          artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+
+  publish-eventbus-patch:
+    name: Publish EventBus (patch)
+    needs: [changes, build]
+    if: |
+      always() &&
+      needs.build.result == 'success' &&
+      needs.changes.outputs.eventbus == 'true' &&
+      needs.changes.outputs.breaking_contract != 'true' &&
+      needs.changes.outputs.breaking_eventbus != 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      # Required so the runner can resolve the local composite action (action.yml).
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/dotnet-multi-async-package
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+        with:
+          package_id: Cross.EventBus
+          nuspec: Cross.EventBus/config.nuspec
+          tag_prefix: Cross.EventBus/v
+          bump: patch
+          artifact_name: build-binaries
+          sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}

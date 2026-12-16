@@ -1,0 +1,28 @@
+<Solution>
+  <Folder Name="/assets/">
+    <File Path=".gitignore" />
+    <File Path=".editorconfig" />
+    <File Path="GitVersion.yml" />
+    <File Path="icon-128.ico" />
+    <File Path="icon-32.ico" />
+    <File Path="icon-64.ico" />
+    <File Path="icon.ico" />
+    <File Path="icon.png" />
+    <File Path="icon.svg" />
+    <File Path="README.md" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="Cross.EventBus.Contract/Cross.EventBus.Contract.csproj" />
+    <Project Path="Cross.EventBus/Cross.EventBus.csproj" />
+    <Project Path="Cross.EventBus.Providers.RabbitMQ/Cross.EventBus.Providers.RabbitMQ.csproj" />
+    <Project Path="Cross.EventBus.Providers.AzureServiceBus/Cross.EventBus.Providers.AzureServiceBus.csproj" />
+    <Project Path="Cross.EventBus.IntegrationEventLog/Cross.EventBus.IntegrationEventLog.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="Cross.EventBus.Contract.Tests/Cross.EventBus.Contract.Tests.csproj" />
+    <Project Path="Cross.EventBus.Tests/Cross.EventBus.Tests.csproj" />
+    <Project Path="Cross.EventBus.Providers.RabbitMQ.Tests/Cross.EventBus.Providers.RabbitMQ.Tests.csproj" />
+    <Project Path="Cross.EventBus.Providers.AzureServiceBus.Tests/Cross.EventBus.Providers.AzureServiceBus.Tests.csproj" />
+    <Project Path="Cross.EventBus.IntegrationEventLog.Tests/Cross.EventBus.IntegrationEventLog.Tests.csproj" />
+  </Folder>
+</Solution>

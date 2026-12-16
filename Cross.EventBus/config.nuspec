@@ -1,0 +1,27 @@
+﻿<?xml version="1.0"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+  <metadata>
+    <id>Cross.EventBus</id>
+    <version>1.0.0</version>
+    <authors>Guru</authors>
+    <owners>Guru</owners>
+    <license type="expression">Apache-2.0</license>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectUrl>https://github.com/denis-peshkov/Cross.EventBus</projectUrl>
+    <repository type="git" url="https://github.com/denis-peshkov/Cross.EventBus" />
+    <releaseNotes>
+      Initial version.
+    </releaseNotes>
+    <description>EventBus — open source библиотека на C# для .NET, упрощающая работу с шиной данных при построении распределённых приложений и реализации SOA (service oriented architecture). Message broker: RabbitMQ, Azure Service Bus или In-Memory (область видимости In-Memory ограничена процессом).</description>
+    <tags>EventBus SOA RabbitMQ AzureServiceBus Messaging NetCore</tags>
+    <dependencies>
+    </dependencies>
+  </metadata>
+  <files>
+    <file src="bin\Release\net7.0\Cross.EventBus*.*" target="lib\net7.0" />
+    <file src="bin\Release\net8.0\Cross.EventBus*.*" target="lib\net8.0" />
+    <file src="bin\Release\net9.0\Cross.EventBus*.*" target="lib\net9.0" />
+    <file src="bin\Release\net10.0\Cross.EventBus*.*" target="lib\net10.0" />
+    <file src="bin\Release\net11.0\Cross.EventBus*.*" target="lib\net11.0" />
+  </files>
+</package>

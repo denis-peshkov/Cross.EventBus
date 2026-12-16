@@ -1,0 +1,61 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net7.0;net8.0;net9.0;net10.0;net11.0</TargetFrameworks>
+    <LangVersion>11</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnablePreviewFeatures>false</EnablePreviewFeatures>
+    <Configurations>Debug;Release</Configurations>
+    <Platforms>AnyCPU</Platforms>
+    <NoWarn>1701;1702;1591;CS8618;NU1701;</NoWarn>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net7.0'">
+    <MicrosoftExtDependencyInjectionAbstractionsVersion>8.0.2</MicrosoftExtDependencyInjectionAbstractionsVersion>
+    <MicrosoftExtHostingAbstractionsVersion>8.0.1</MicrosoftExtHostingAbstractionsVersion>
+    <MicrosoftExtConfigurationAbstractionsVersion>8.0.0</MicrosoftExtConfigurationAbstractionsVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
+    <MicrosoftExtDependencyInjectionAbstractionsVersion>8.0.2</MicrosoftExtDependencyInjectionAbstractionsVersion>
+    <MicrosoftExtHostingAbstractionsVersion>8.0.1</MicrosoftExtHostingAbstractionsVersion>
+    <MicrosoftExtConfigurationAbstractionsVersion>8.0.0</MicrosoftExtConfigurationAbstractionsVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net9.0'">
+    <MicrosoftExtDependencyInjectionAbstractionsVersion>9.0.23</MicrosoftExtDependencyInjectionAbstractionsVersion>
+    <MicrosoftExtHostingAbstractionsVersion>9.0.23</MicrosoftExtHostingAbstractionsVersion>
+    <MicrosoftExtConfigurationAbstractionsVersion>9.0.23</MicrosoftExtConfigurationAbstractionsVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <MicrosoftExtDependencyInjectionAbstractionsVersion>10.0.16</MicrosoftExtDependencyInjectionAbstractionsVersion>
+    <MicrosoftExtHostingAbstractionsVersion>10.0.16</MicrosoftExtHostingAbstractionsVersion>
+    <MicrosoftExtConfigurationAbstractionsVersion>10.0.16</MicrosoftExtConfigurationAbstractionsVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0'">
+    <MicrosoftExtDependencyInjectionAbstractionsVersion>11.0.1</MicrosoftExtDependencyInjectionAbstractionsVersion>
+    <MicrosoftExtHostingAbstractionsVersion>11.0.1</MicrosoftExtHostingAbstractionsVersion>
+    <MicrosoftExtConfigurationAbstractionsVersion>11.0.1</MicrosoftExtConfigurationAbstractionsVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Cross.DependencyInjection" Version="8.0.0" />
+    <PackageReference Include="Cross.Headers" Version="2.0.1" />
+
+    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="$(MicrosoftExtConfigurationAbstractionsVersion)" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(MicrosoftExtDependencyInjectionAbstractionsVersion)" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="$(MicrosoftExtHostingAbstractionsVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Cross.EventBus.Contract\Cross.EventBus.Contract.csproj" />
+  </ItemGroup>
+
+</Project>

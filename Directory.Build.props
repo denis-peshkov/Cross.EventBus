@@ -1,0 +1,7 @@
+<Project>
+  <ItemGroup>
+    <!-- Roslyn SonarAnalyzer reads rule parameters (e.g. S107 max) only from AdditionalFiles -->
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)SonarLint.xml" Condition="Exists('$(MSBuildThisFileDirectory)SonarLint.xml')" />
+    <PackageReference Include="SonarAnalyzer.CSharp" Version="10.38.0.16364" />
+  </ItemGroup>
+</Project>
