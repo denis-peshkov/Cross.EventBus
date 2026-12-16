@@ -1,6 +1,6 @@
 ﻿Ниже — **проблемы внутри библиотеки**, по уровню критичности. Аудит по дельте ветки относительно базовой ветки (обычно `master`).
 
-> **Версия:** `1.0.0` · **ветка:** `dev` · **база:** `origin/master` · **дата:** `2026-12-15`
+> **Версия:** `1.0.0` (closed) · **ветка:** `dev` · **база:** `origin/master` · **дата:** `2026-12-16`
 >
 > **Релиз (если есть):** https://github.com/denis-peshkov/Cross.EventBus/releases/tag/v1.0.0
 >
@@ -8,10 +8,10 @@
 >
 > **Предыдущий план:** —
 >
-> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H0 M0 L0.
+> Дельта: `origin/master...HEAD` — **81** коммита · **258** файлов · **+22305 / −0**. Open C/H/M/L пустые.
 
 **CodeRabbit:**
-- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H0 M0 L0.
+- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open C/H/M/L пустые.
 
 **PR:** [#1](https://github.com/denis-peshkov/Cross.EventBus/pull/1) (`merge dev into master`).
 
@@ -136,5 +136,4 @@
 
 ## Приоритет фиксов
 
-1. Open C/H/M/L в этом плане закрыты.
-2. Product backlog вне дельты → [`TO-DO.md`](TO-DO.md).
+_(пусто — релиз `1.0.0` опубликован; открытый backlog → [`TO-DO.md`](TO-DO.md).)_

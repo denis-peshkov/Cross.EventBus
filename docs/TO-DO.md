@@ -1,6 +1,6 @@
 ﻿# Cross.EventBus — open backlog (`TO-DO`)
 
-**Id high-water:** C0 H0 M2 L0
+**Id high-water:** C0 H14 M12 L2
 
 ## Критично (безопасность)
 
@@ -39,9 +39,33 @@
 ## Принято (осознанный trade-off)
 
 - Первый публикуемый SemVer `1.0.0` с «пустого» `master` (нет stable `v*` tags → baseline `0.0.0` для BREAKING/changelog).
-- Multi-package линия: `Contract` / facade / RabbitMQ / Azure Service Bus / IntegrationEventLog; sibling publish через async CI + local feed bootstrap.
+- Multi-package линия: `Contract` / facade / RabbitMQ / Azure Service Bus / IntegrationEventLog; sibling publish через async CI + local feed bootstrap; коридоры sibling до первого publish.
 - Shared Cursor rules/skills (вкл. frontend) в .NET-репо — multi-repo consistency.
-- Product DX backlog (sagas / jobs / topic formatter / multi-handler queue / Amazon SQS · Kafka · In-Memory / …) живёт в этом файле, не в open C/H/M/L version plan; batch consumers закрыты в `RELEASE-PLAN-1.0.0`.
+- Product DX backlog (sagas / jobs / topic formatter / multi-handler queue / Amazon SQS · Kafka · In-Memory / …) живёт в этом файле, не в open C/H/M/L version plan; batch consumers закрыты в дельте первого релиза.
+- Formatter строит **consumer** endpoint (queue / subscription), не topic/exchange; `SubscriptionClientName` входит в имя consumer endpoint.
+- Kebab/Pascal: стиль кусков + configurable separator + optional prefix/suffix; явный `AddHandler(..., endpointName)` важнее formatter.
+- Azure Service Bus default subscription выровнен с Rabbit через `DefaultEndpointNameFormatter`.
+- Версия пакета только из CI (`-p:Version=`), без `<Version>` / `PackageId` / NuGet Description·Tags·Readme в csproj.
+- CA2007 = error в `.editorconfig`; в production — `.ConfigureAwait(false)` (кроме `Task.Yield`); тесты — CA2007 none.
+- `wrap_extends_list_style = chop_if_long` — base/interface list не рубить по умолчанию.
+- Batch bucket key = handler|event|group only; один `BatchOptions` на handler+event (первый `GetOrAdd` wins) — без ml/tl/cl в ключе.
+- ASB topic/Subject = полное `type.Name` (как Rabbit), не короткое имя без `IntegrationEvent`.
+- **Event key = `Type.Name`** (без namespace) для registry / Rabbit exchange / ASB topic+Subject; два разных CLR-типа с одним short name при подписке → `ArgumentException` (не тихий merge). Переход на `FullName` — отдельно в open backlog (не topic formatter).
+- Committed `config.nuspec` `<dependencies>` остаются пустыми; pack в CI заполняет groups через `update-nuspec-action` + `inject-sibling-nuspec-deps.sh`.
+- `PascalCaseEndpointNameFormatter`: куски с разделителями → первая буква upper, хвост `ToLowerInvariant` (нормальный PascalCase: `order-IDs` → `OrderIds`).
+- Topology на **consumer** (первый `Subscribe*`): ASB topic+subscription+subject rule; Rabbit exchange+queue+bind. Отдельного provision job в библиотеке нет.
+- ASB `PublishAsync` **не** создаёт topic (в отличие от Rabbit `ExchangeDeclare` на publish): у publisher часто только Send; topic без subscription дропает сообщение; topology — Subscribe / внешний IaC.
+- Rabbit (`mandatory` + `BasicReturn` + confirms → throw): страховка unroutable; у ASB эквивалента на `Send` нет — silent drop на стороне брокера.
+- **`IHeadersContextAccessor`** = контекст **одного** HTTP-запроса (middleware). Не данные события и не «контекст батча».
+- **Publish** разрывает HTTP-цепочку: enricher пишет accessor → `event.Metadata`. Если `CorrelationId == default` — headers metadata не пишутся.
+- **Publish enrich scope:** singleton `IEventBus` — (1) HTTP `RequestServices`, (2) ambient `ScopeServiceProviderAccessorContext`, (3) иначе **throw**. Запрещён пустой `CreateScope()` внутри bus.
+- **Job / BG без HTTP:** приложение создаёт scope, заполняет `IHeadersContextAccessor`, оборачивает ambient, затем `PublishAsync`.
+- **Single-message consume:** `IIntegrationEventHandlerBehavior` (из коробки headers restore) в per-message DI scope; ASB паритет с Rabbit.
+- **Batch ≠ headers:** batch = частота/размер flush; auto-restore accessor / behaviors на batch **не** вызываются; контекст — тело + `e.Metadata`.
+- **Batch flush:** только DI scope для handler; **без** ambient publish-enrich path.
+- **Publish из batch handler** — не целевой сценарий; иначе как job (scope + fill headers + ambient).
+- `GetRequiredConfiguration`: first matching `IConfiguration` instance — ок при одном host registration; кастом — явный `AddCrossEventBus(configuration, …)`.
+- `EventBusRetryPolicies` onRetry: индексатор context keys ок; Rabbit/ASB всегда заполняют оба перед execute.
 
 ---
 
