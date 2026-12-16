@@ -226,7 +226,6 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.breaking_contract == 'true'
-
     permissions:
       contents: write
       id-token: write
@@ -240,6 +239,7 @@ jobs:
       version_floor: ${{ needs.build.outputs.version_floor }}
     secrets:
       TAGTOKEN: ${{ secrets.TAGTOKEN }}
+
   publish-cb-eventbus:
     name: BREAKING Contract → major EventBus
     needs: [changes, build]
@@ -247,7 +247,6 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.breaking_contract == 'true'
-
     permissions:
       contents: write
       id-token: write
@@ -261,6 +260,7 @@ jobs:
       version_floor: ${{ needs.build.outputs.version_floor }}
     secrets:
       TAGTOKEN: ${{ secrets.TAGTOKEN }}
+
   publish-cb-rabbit:
     name: BREAKING Contract → major RabbitMQ
     needs: [changes, build]
@@ -268,7 +268,6 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.breaking_contract == 'true'
-
     permissions:
       contents: write
       id-token: write
@@ -282,6 +281,7 @@ jobs:
       version_floor: ${{ needs.build.outputs.version_floor }}
     secrets:
       TAGTOKEN: ${{ secrets.TAGTOKEN }}
+
   publish-cb-azure:
     name: BREAKING Contract → major Azure
     needs: [changes, build]
@@ -289,7 +289,6 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.breaking_contract == 'true'
-
     permissions:
       contents: write
       id-token: write
@@ -303,6 +302,7 @@ jobs:
       version_floor: ${{ needs.build.outputs.version_floor }}
     secrets:
       TAGTOKEN: ${{ secrets.TAGTOKEN }}
+
   publish-cb-iel:
     name: BREAKING Contract → major IEL
     needs: [changes, build]
@@ -310,7 +310,6 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.breaking_contract == 'true'
-
     permissions:
       contents: write
       id-token: write
@@ -333,7 +332,6 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.breaking_eventbus == 'true'
-
     permissions:
       contents: write
       id-token: write
@@ -347,6 +345,7 @@ jobs:
       version_floor: ${{ needs.build.outputs.version_floor }}
     secrets:
       TAGTOKEN: ${{ secrets.TAGTOKEN }}
+
   publish-eb-rabbit:
     name: BREAKING EventBus → minor RabbitMQ
     needs: [changes, build]
@@ -354,7 +353,6 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.breaking_eventbus == 'true'
-
     permissions:
       contents: write
       id-token: write
@@ -368,6 +366,7 @@ jobs:
       version_floor: ${{ needs.build.outputs.version_floor }}
     secrets:
       TAGTOKEN: ${{ secrets.TAGTOKEN }}
+
   publish-eb-azure:
     name: BREAKING EventBus → minor Azure
     needs: [changes, build]
@@ -375,7 +374,6 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.breaking_eventbus == 'true'
-
     permissions:
       contents: write
       id-token: write
@@ -389,6 +387,7 @@ jobs:
       version_floor: ${{ needs.build.outputs.version_floor }}
     secrets:
       TAGTOKEN: ${{ secrets.TAGTOKEN }}
+
   publish-eb-iel:
     name: BREAKING EventBus → minor IEL
     needs: [changes, build]
@@ -396,7 +395,6 @@ jobs:
       always() &&
       needs.build.result == 'success' &&
       needs.changes.outputs.breaking_eventbus == 'true'
-
     permissions:
       contents: write
       id-token: write
@@ -422,7 +420,6 @@ jobs:
       needs.changes.outputs.rabbit == 'true' &&
       needs.changes.outputs.breaking_contract != 'true' &&
       needs.changes.outputs.breaking_eventbus != 'true'
-
     permissions:
       contents: write
       id-token: write
@@ -436,6 +433,7 @@ jobs:
       version_floor: ${{ needs.build.outputs.version_floor }}
     secrets:
       TAGTOKEN: ${{ secrets.TAGTOKEN }}
+
   publish-azure:
     name: Publish Azure (leaf)
     needs: [changes, build]
@@ -445,7 +443,6 @@ jobs:
       needs.changes.outputs.azure == 'true' &&
       needs.changes.outputs.breaking_contract != 'true' &&
       needs.changes.outputs.breaking_eventbus != 'true'
-
     permissions:
       contents: write
       id-token: write
@@ -459,6 +456,7 @@ jobs:
       version_floor: ${{ needs.build.outputs.version_floor }}
     secrets:
       TAGTOKEN: ${{ secrets.TAGTOKEN }}
+
   publish-iel:
     name: Publish IEL (leaf)
     needs: [changes, build]
@@ -468,7 +466,6 @@ jobs:
       needs.changes.outputs.iel == 'true' &&
       needs.changes.outputs.breaking_contract != 'true' &&
       needs.changes.outputs.breaking_eventbus != 'true'
-
     permissions:
       contents: write
       id-token: write
@@ -492,7 +489,6 @@ jobs:
       needs.build.result == 'success' &&
       needs.changes.outputs.contract == 'true' &&
       needs.changes.outputs.breaking_contract != 'true'
-
     permissions:
       contents: write
       id-token: write
@@ -506,6 +502,7 @@ jobs:
       version_floor: ${{ needs.build.outputs.version_floor }}
     secrets:
       TAGTOKEN: ${{ secrets.TAGTOKEN }}
+
   publish-eventbus-patch:
     name: Publish EventBus (patch)
     needs: [changes, build]
@@ -515,7 +512,6 @@ jobs:
       needs.changes.outputs.eventbus == 'true' &&
       needs.changes.outputs.breaking_contract != 'true' &&
       needs.changes.outputs.breaking_eventbus != 'true'
-
     permissions:
       contents: write
       id-token: write
@@ -529,3 +525,109 @@ jobs:
       version_floor: ${{ needs.build.outputs.version_floor }}
     secrets:
       TAGTOKEN: ${{ secrets.TAGTOKEN }}
+
+  # After successful publish on master: one GitHub Release at v{version_floor} listing package tags at this SHA.
+  create-github-release:
+    name: Create GitHub Release
+    needs:
+      - build
+      - publish-cb-contract
+      - publish-cb-eventbus
+      - publish-cb-rabbit
+      - publish-cb-azure
+      - publish-cb-iel
+      - publish-eb-eventbus
+      - publish-eb-rabbit
+      - publish-eb-azure
+      - publish-eb-iel
+      - publish-rabbit
+      - publish-azure
+      - publish-iel
+      - publish-contract-patch
+      - publish-eventbus-patch
+    if: |
+      always() &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
+      needs.build.result == 'success' &&
+      (needs.publish-cb-contract.result == 'success' || needs.publish-cb-contract.result == 'skipped') &&
+      (needs.publish-cb-eventbus.result == 'success' || needs.publish-cb-eventbus.result == 'skipped') &&
+      (needs.publish-cb-rabbit.result == 'success' || needs.publish-cb-rabbit.result == 'skipped') &&
+      (needs.publish-cb-azure.result == 'success' || needs.publish-cb-azure.result == 'skipped') &&
+      (needs.publish-cb-iel.result == 'success' || needs.publish-cb-iel.result == 'skipped') &&
+      (needs.publish-eb-eventbus.result == 'success' || needs.publish-eb-eventbus.result == 'skipped') &&
+      (needs.publish-eb-rabbit.result == 'success' || needs.publish-eb-rabbit.result == 'skipped') &&
+      (needs.publish-eb-azure.result == 'success' || needs.publish-eb-azure.result == 'skipped') &&
+      (needs.publish-eb-iel.result == 'success' || needs.publish-eb-iel.result == 'skipped') &&
+      (needs.publish-rabbit.result == 'success' || needs.publish-rabbit.result == 'skipped') &&
+      (needs.publish-azure.result == 'success' || needs.publish-azure.result == 'skipped') &&
+      (needs.publish-iel.result == 'success' || needs.publish-iel.result == 'skipped') &&
+      (needs.publish-contract-patch.result == 'success' || needs.publish-contract-patch.result == 'skipped') &&
+      (needs.publish-eventbus-patch.result == 'success' || needs.publish-eventbus-patch.result == 'skipped') &&
+      (needs.publish-cb-contract.result == 'success' ||
+       needs.publish-cb-eventbus.result == 'success' ||
+       needs.publish-cb-rabbit.result == 'success' ||
+       needs.publish-cb-azure.result == 'success' ||
+       needs.publish-cb-iel.result == 'success' ||
+       needs.publish-eb-eventbus.result == 'success' ||
+       needs.publish-eb-rabbit.result == 'success' ||
+       needs.publish-eb-azure.result == 'success' ||
+       needs.publish-eb-iel.result == 'success' ||
+       needs.publish-rabbit.result == 'success' ||
+       needs.publish-azure.result == 'success' ||
+       needs.publish-iel.result == 'success' ||
+       needs.publish-contract-patch.result == 'success' ||
+       needs.publish-eventbus-patch.result == 'success')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Create or update release v{version_floor}
+        env:
+          GH_TOKEN: ${{ secrets.TAGTOKEN }}
+          VERSION_FLOOR: ${{ needs.build.outputs.version_floor }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          floor="${VERSION_FLOOR#v}"
+          release_tag="v${floor}"
+
+          mapfile -t package_tags < <(
+            git tag --points-at "${SHA}" \
+              | grep -E '^Cross\.EventBus' \
+              | sort \
+              || true
+          )
+
+          if [[ ${#package_tags[@]} -eq 0 ]]; then
+            echo "No Cross.EventBus* tags at ${SHA}; skip GitHub Release."
+            exit 0
+          fi
+
+          {
+            echo "Packages published in this build (\`${SHA:0:7}\`):"
+            echo
+            for tag in "${package_tags[@]}"; do
+              pkg="${tag%/v*}"
+              ver="${tag##*/v}"
+              echo "- \`${tag}\` → [NuGet](https://www.nuget.org/packages/${pkg}/${ver})"
+            done
+          } > notes.md
+
+          if gh release view "${release_tag}" >/dev/null 2>&1; then
+            gh release edit "${release_tag}" \
+              --target "${SHA}" \
+              --title "${release_tag}" \
+              --notes-file notes.md
+          else
+            gh release create "${release_tag}" \
+              --target "${SHA}" \
+              --title "${release_tag}" \
+              --notes-file notes.md
+          fi

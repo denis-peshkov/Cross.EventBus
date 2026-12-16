@@ -90,7 +90,6 @@ jobs:
           echo "floor=${floor} existing=${existing:-<none>} bumped=${bumped} → final=${final}"
           echo "new_version=${final}" >> "$GITHUB_OUTPUT"
 
-
   build-pack:
     name: Build and pack
     needs: resolve-version
