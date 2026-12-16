@@ -11,6 +11,7 @@ global using Cross.EventBus.Contract.Integrations;
 global using Cross.EventBus.Contract.Options;
 global using Cross.EventBus.Contract.Tests.Common;
 global using Cross.EventBus.Contract.Tests.Events;
+global using CollidingEvents = Cross.EventBus.Contract.Tests.Events.Colliding;
 
 global using FluentAssertions;
 global using Microsoft.Extensions.Configuration;

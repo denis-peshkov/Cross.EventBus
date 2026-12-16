@@ -24,6 +24,9 @@
 ### M11. IntegrationEventLog not SqlServer-only
 `IntegrationEventLogService` жёстко поднимает context через `UseSqlServer(dbConnection)`. Хосты на PostgreSQL / другим EF-провайдером не могут честно разделить connection/transaction с outbox. Привязать options/provider к DbContext приложения (или явный factory), не ломая текущий SQL Server path.
 
+### M12. Event key / GetEventKey → Type.FullName
+Два типа в разных namespace с одним именем (`Foo.OrderStarted` и `Bar.OrderStarted`) сейчас дают один ключ `OrderStarted`: вторая подписка падает с `ArgumentException` (`#H9.2`), а не сливается тихо, но разные BC с одинаковыми short name всё равно не поддерживаются. Перевести ключ на `Type.FullName` симметрично в `GetEventKey`, publish, subscribe, Rabbit exchange и ASB topic/Subject; это breaking для существующей topology и отдельно от topic formatter (kebab/prefix). Покрыть `BREAKING.md` и тестами на пару типов с одним short name.
+
 ---
 
 ## Низкий (техдолг / несогласованности)

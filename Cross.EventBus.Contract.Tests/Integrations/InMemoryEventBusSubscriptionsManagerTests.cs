@@ -173,6 +173,30 @@ public class InMemoryEventBusSubscriptionsManagerTests
 
     [Test]
     [Category(TestCategory.UNIT)]
+    public void GetEventKey_ShouldUseClrTypeName_WithoutNamespace()
+    {
+        var manager = new InMemoryEventBusSubscriptionsManager();
+
+        manager.GetEventKey<TestIntegrationEvent>().Should().Be(nameof(TestIntegrationEvent));
+        manager.GetEventKey<CollidingEvents.TestIntegrationEvent>().Should().Be(nameof(TestIntegrationEvent));
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void AddSubscription_ShouldThrow_WhenAnotherTypeSharesEventKey()
+    {
+        var manager = new InMemoryEventBusSubscriptionsManager();
+        manager.AddSubscription<TestIntegrationEvent, TestIntegrationEventHandler>();
+
+        var act = () => manager.AddSubscription<CollidingEvents.TestIntegrationEvent, CollidingEvents.CollidingTestIntegrationEventHandler>();
+
+        act.Should().Throw<ArgumentException>()
+            .WithParameterName("eventType")
+            .WithMessage("*already used*");
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
     public void AddBatchSubscription_ShouldRegisterBatchHandler()
     {
         var manager = new InMemoryEventBusSubscriptionsManager();

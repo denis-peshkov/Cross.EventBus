@@ -58,7 +58,22 @@ public class InMemoryEventBusSubscriptionsManager : IEventBusSubscriptionsManage
         }
 
         handlers.Add(subscription);
-        if (eventType != null && !_eventTypes.Contains(eventType))
+        if (eventType == null)
+        {
+            return;
+        }
+
+        // Event key is CLR type.Name (broker exchange/topic/Subject). Reject a second type with the same short name.
+        var conflict = _eventTypes.FirstOrDefault(t => t != eventType && t.Name == eventType.Name);
+        if (conflict != null)
+        {
+            throw new ArgumentException(
+                $"Event key '{eventType.Name}' is already used by '{conflict.FullName}'. " +
+                "Rename one of the types; GetEventKey uses the CLR type name without namespace.",
+                nameof(eventType));
+        }
+
+        if (!_eventTypes.Contains(eventType))
         {
             _eventTypes.Add(eventType);
         }
@@ -163,6 +178,10 @@ public class InMemoryEventBusSubscriptionsManager : IEventBusSubscriptionsManage
     public Type GetEventTypeByName(string eventName)
         => WithLock(() => _eventTypes.SingleOrDefault(t => t.Name == eventName));
 
+    /// <summary>
+    /// Broker / registry key for the event: CLR <see cref="Type.Name"/> (no namespace).
+    /// Duplicate short names across namespaces are rejected when the second type is subscribed.
+    /// </summary>
     public string GetEventKey<TIntegrationEvent>()
         => typeof(TIntegrationEvent).Name;
 

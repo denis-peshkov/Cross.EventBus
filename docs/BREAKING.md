@@ -16,3 +16,4 @@ Breaking-change details live **only** in this file. [`Cross.EventBus/config.nusp
 Release: [v1.0.0](https://github.com/denis-peshkov/Cross.EventBus/releases/tag/v1.0.0).
 
 - **Batch consume does not run `IIntegrationEventHandlerBehavior`** (including `HeadersContextEventHandlerBehavior`). Single-message consume still restores `IHeadersContextAccessor` from metadata via that behavior. For batch, use `integrationEvent.Metadata`.
+- **Event key stays `Type.Name`** (no namespace) for subscriptions and broker routing. Subscribing a second integration-event CLR type with the same short name throws `ArgumentException` instead of silently sharing one registry entry.

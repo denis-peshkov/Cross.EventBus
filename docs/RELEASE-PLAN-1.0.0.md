@@ -8,10 +8,10 @@
 >
 > **Предыдущий план:** —
 >
-> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H3 M5 L0.
+> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H2 M5 L0.
 
 **CodeRabbit:**
-- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H3 M5 L0.
+- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H2 M5 L0.
 
 **PR:** [#1](https://github.com/denis-peshkov/Cross.EventBus/pull/1) (`merge dev into master`).
 
@@ -22,9 +22,6 @@
 ---
 
 ## Высокий (логика / licensing / auth model)
-
-### H9. Subscriptions manager Clear / event key
-⬜ `GetEventKey` by simple name can collide across namespaces. (`Clear()` → `_eventTypes` → ✅ #H9.1)
 
 ### H10. Packaged nuspec dependency groups
 ⬜ Empty `config.nuspec` `<dependencies>` across Contract / EventBus / Rabbit / ASB / IEL — confirm pack path fills groups; fix if consumers miss `Cross.Headers` / Logging / EF refs.
@@ -71,6 +68,7 @@
 - `wrap_extends_list_style = chop_if_long` — base/interface list не рубить по умолчанию.
 - Batch bucket key = handler|event|group only; один `BatchOptions` на handler+event (первый `GetOrAdd` wins) — без ml/tl/cl в ключе.
 - ASB topic/Subject = полное `type.Name` (как Rabbit), не короткое имя без `IntegrationEvent` — breaking для ранних ASB topology с короткими topic до первого public tag.
+- **Event key = `Type.Name`** (без namespace) для registry / Rabbit exchange / ASB topic+Subject; два разных CLR-типа с одним short name при подписке → `ArgumentException` (не тихий merge). Переход на `FullName` — отдельно: [`TO-DO.md`](TO-DO.md) `#M12` (не topic formatter).
 - Topology на **consumer** (первый `Subscribe*`): ASB topic+subscription+subject rule; Rabbit exchange+queue+bind. Отдельного provision job в библиотеке нет.
 - ASB `PublishAsync` **не** создаёт topic (в отличие от Rabbit `ExchangeDeclare` на publish): у publisher часто только Send, не manage; topic без subscription всё равно дропает сообщение; topology уже поднимает Subscribe / внешний IaC. Опциональный ensure-on-publish / admin «некуда» — не паритет с Rabbit `BasicReturn`, только явный opt-in позже.
 - Rabbit (`mandatory` + `BasicReturn` + confirms → throw): страховка unroutable; у ASB эквивалента на `Send` нет — silent drop на стороне брокера без сигнала publisher’у.
@@ -89,8 +87,9 @@
 
 | # | Суть |
 |---|---|
-| ✅ #M4 GetHandlersForEvent empty / snapshot | Missing event → empty sequence; returns `ToArray()` snapshot; registry mutate/read under internal `SemaphoreSlim` (OnEventRemoved raised outside lock) |
+| ✅ #H9.2 GetEventKey collision fail-fast | Keep `Type.Name` as key (broker parity); reject second CLR type with same short name on subscribe; FullName migration → TO-DO `#M12` |
 | ✅ #H9.1 Subscriptions Clear clears event types | `InMemoryEventBusSubscriptionsManager.Clear()` clears `_eventTypes` with `_handlers` so reuse after dispose has no stale type map |
+| ✅ #M4 GetHandlersForEvent empty / snapshot | Missing event → empty sequence; returns `ToArray()` snapshot; registry mutate/read under internal `SemaphoreSlim` (OnEventRemoved raised outside lock) |
 | ✅ #H8.3 PublishingFailed recoverable | `RetrieveEventLogsPendingToPublish` includes `PublishingFailed` with `NotPublished` so `PublishEventsThroughEventBus` can retry |
 | ✅ #H8.2 ResilientTransaction replay + outbox idempotency | Retry rehydrates rolled-back Unchanged→Added/Modified; `SaveEvent` idempotent by `IntegrationEvent.Id` (PK), not TransactionId |
 | ✅ #H8.1 Outbox event-type discovery | Resolve by FullName / short name among `IntegrationEvent` assignable types — not `EndsWith("IntegrationEvent")` |
@@ -147,5 +146,5 @@
 
 ## Приоритет фиксов
 
-1. **H9–H11**, затем **M3, M5, M7–M9**.
+1. **H10–H11**, затем **M3, M5, M7–M9**.
 2. Product backlog вне дельты → [`TO-DO.md`](TO-DO.md).
