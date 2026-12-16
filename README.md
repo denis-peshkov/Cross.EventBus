@@ -43,12 +43,6 @@ Main Features:
 
   `UseOutbox<TDbContext>` (`Cross.EventBus.IntegrationEventLog`) stores integration events in the database and publishes them after commit.
 
-* **.NET frameworks**
-
-  Libraries target **net7.0–net11.0**.
-
-**Supported frameworks:** .NET 7, .NET 8, .NET 9, .NET 10, .NET 11
-
 Brand assets: [brand.svg](brand.svg), [brand.png](brand.png), [brand.ico](brand.ico), [icon.ico](icon.ico), [img/](img/).
 
 Backlog: [`docs/TO-DO.md`](docs/TO-DO.md).
