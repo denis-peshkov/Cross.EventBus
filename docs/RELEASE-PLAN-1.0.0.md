@@ -8,10 +8,10 @@
 >
 > **Предыдущий план:** —
 >
-> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H0 M4 L0.
+> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H0 M3 L0.
 
 **CodeRabbit:**
-- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H0 M4 L0.
+- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H0 M3 L0.
 
 **PR:** [#1](https://github.com/denis-peshkov/Cross.EventBus/pull/1) (`merge dev into master`).
 
@@ -29,9 +29,6 @@
 
 ### M3. Retry policy context keys
 ⬜ `EventBusRetryPolicies` logging should `TryGetValue` for event/handler keys so missing context cannot replace the handler exception.
-
-### M7. GenericTypeExtensions nested generics
-⬜ Guard backtick before `Remove` so nested types without `` ` `` do not throw.
 
 ### M8. AddCrossEventBus IConfiguration lookup
 ⬜ Prefer the last matching `IConfiguration` registration (override-friendly).
@@ -80,6 +77,7 @@
 
 | # | Суть |
 |---|---|
+| ✅ #M7 GenericTypeExtensions arity guard | dismissed: real CLR generic `Type.Name` always has `` `N``; guard for missing backtick is over-defensive, not a production path |
 | ✅ #M5 PascalCase formatter internal casing | dismissed: after first uppercased char of a split part, `ToLowerInvariant` is intentional PascalCase normalization (`order-IDs` → `OrderIds`); preserving acronyms not a goal |
 | ✅ #H10 Packaged nuspec dependency groups | dismissed: empty `<dependencies>` in git is intentional; CI pack fills via `update-nuspec-action` + `inject-sibling-nuspec-deps.sh` |
 | ✅ #H11 IntegrationLog size / IsEnabled | Skip serialize when level disabled; size via `GetByteCount`; serialization failure → size `-1` and omit body, log still written |
@@ -142,5 +140,5 @@
 
 ## Приоритет фиксов
 
-1. **M3, M7–M9**.
+1. **M3, M8–M9**.
 2. Product backlog вне дельты → [`TO-DO.md`](TO-DO.md).
