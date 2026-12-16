@@ -8,10 +8,10 @@
 >
 > **Предыдущий план:** —
 >
-> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H0 M2 L0.
+> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H0 M0 L0.
 
 **CodeRabbit:**
-- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H0 M2 L0.
+- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H0 M0 L0.
 
 **PR:** [#1](https://github.com/denis-peshkov/Cross.EventBus/pull/1) (`merge dev into master`).
 
@@ -26,12 +26,6 @@
 ---
 
 ## Средний (противоречия / баги контрактов)
-
-### M3. Retry policy context keys
-⬜ `EventBusRetryPolicies` logging should `TryGetValue` for event/handler keys so missing context cannot replace the handler exception.
-
-### M8. AddCrossEventBus IConfiguration lookup
-⬜ Prefer the last matching `IConfiguration` registration (override-friendly).
 
 ---
 
@@ -67,6 +61,8 @@
 - **Batch ≠ headers:** batch = частота/размер flush (bulk). Один flush-scope **не** представляет N входящих контекстов; auto-restore accessor / behaviors на batch **не** вызываются. Контекст — **тело события** + **`e.Metadata`** (correlation/user никуда не делись).
 - **Batch flush:** только DI scope для handler; **без** `ScopeServiceProviderAccessorContext` (не publish-enrich path).
 - **Publish из batch handler** — не целевой сценарий; предпочтительно не паблишить. Если нужно — как job (scope + fill headers + ambient); иначе enrich throw / пустые headers. «Хидеры из консьюма батча» сами не появятся.
+- `GetRequiredConfiguration`: first matching `IConfiguration` `ImplementationInstance` — ок при одном host registration; кастомный конфиг — через `AddCrossEventBus(configuration, …)`, не last-wins по коллекции.
+- `EventBusRetryPolicies` onRetry: `ctx[EventNameKey]` / `HandlerTypeNameKey` — ок; Rabbit/ASB всегда заполняют оба перед execute. `TryGetValue` не делаем (не прод-путь).
 
 ---
 
@@ -74,6 +70,8 @@
 
 | # | Суть |
 |---|---|
+| ✅ #M3 Retry policy context keys | dismissed: Rabbit/ASB always set both Polly context keys before execute; indexer throw only if public API misused without keys |
+| ✅ #M8 AddCrossEventBus IConfiguration lookup | dismissed: first instance match fine; host registers one `IConfiguration`; override via explicit `AddCrossEventBus(configuration, …)` |
 | ✅ #M9 ASB health-check control test | Positive control: default `UseAzureServiceBus()` registers `HealthCheckService` + `eventbus-azureservicebus-check` |
 | ✅ #M7 GenericTypeExtensions arity guard | dismissed: real CLR generic `Type.Name` always has `` `N``; guard for missing backtick is over-defensive, not a production path |
 | ✅ #M5 PascalCase formatter internal casing | dismissed: after first uppercased char of a split part, `ToLowerInvariant` is intentional PascalCase normalization (`order-IDs` → `OrderIds`); preserving acronyms not a goal |
@@ -138,5 +136,5 @@
 
 ## Приоритет фиксов
 
-1. **M3, M8**.
+1. Open C/H/M/L в этом плане закрыты.
 2. Product backlog вне дельты → [`TO-DO.md`](TO-DO.md).
