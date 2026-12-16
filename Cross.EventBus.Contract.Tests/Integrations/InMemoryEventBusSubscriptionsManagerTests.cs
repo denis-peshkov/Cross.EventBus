@@ -101,6 +101,29 @@ public class InMemoryEventBusSubscriptionsManagerTests
 
     [Test]
     [Category(TestCategory.UNIT)]
+    public void GetHandlersForEvent_ShouldReturnEmpty_WhenEventUnknown()
+    {
+        var manager = new InMemoryEventBusSubscriptionsManager();
+
+        manager.GetHandlersForEvent("Missing").Should().BeEmpty();
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public void GetHandlersForEvent_ShouldReturnSnapshot_IndependentOfLaterMutation()
+    {
+        var manager = new InMemoryEventBusSubscriptionsManager();
+        manager.AddSubscription<TestIntegrationEvent, TestIntegrationEventHandler>();
+
+        var snapshot = manager.GetHandlersForEvent<TestIntegrationEvent>().ToList();
+        manager.AddSubscription<TestIntegrationEvent, TestIntegrationOtherEventHandler>();
+
+        snapshot.Should().ContainSingle();
+        manager.GetHandlersForEvent<TestIntegrationEvent>().Should().HaveCount(2);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
     public void Clear_Should_Remove_All_Subscriptions()
     {
         var manager = new InMemoryEventBusSubscriptionsManager();

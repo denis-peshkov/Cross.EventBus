@@ -1,4 +1,4 @@
-﻿﻿namespace Cross.EventBus.IntegrationEventLog.Utilities;
+﻿namespace Cross.EventBus.IntegrationEventLog.Utilities;
 
 public class ResilientTransaction
 {

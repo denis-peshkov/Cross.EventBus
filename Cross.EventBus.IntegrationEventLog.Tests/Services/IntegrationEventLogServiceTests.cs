@@ -1,4 +1,4 @@
-﻿﻿namespace Cross.EventBus.IntegrationEventLog.Tests.Services;
+﻿namespace Cross.EventBus.IntegrationEventLog.Tests.Services;
 
 [TestFixture]
 public class IntegrationEventLogServiceTests

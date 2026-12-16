@@ -2,38 +2,38 @@
 
 public class InMemoryEventBusSubscriptionsManager : IEventBusSubscriptionsManager
 {
-    private readonly Dictionary<string, List<SubscriptionInfo>> _handlers;
+    private readonly Dictionary<string, List<SubscriptionInfo>> _handlers = new();
 
-    private readonly List<Type> _eventTypes;
+    private readonly List<Type> _eventTypes = new();
+
+    // Serializes registry mutate/read; not reentrant — raise OnEventRemoved outside the lock.
+    private readonly SemaphoreSlim _sync = new SemaphoreSlim(1, 1);
 
     public event EventHandler<string> OnEventRemoved;
 
-    public InMemoryEventBusSubscriptionsManager()
-    {
-        _handlers = new Dictionary<string, List<SubscriptionInfo>>();
-        _eventTypes = new List<Type>();
-    }
-
     public bool IsEmpty
-        => !_handlers.Keys.Any();
+        => WithLock(() => _handlers.Count == 0);
 
     public void Clear()
     {
-        _handlers.Clear();
-        // Keep type registry in sync so a reused singleton does not resolve stale event types after dispose.
-        _eventTypes.Clear();
+        WithLock(() =>
+        {
+            _handlers.Clear();
+            // Keep type registry in sync so a reused singleton does not resolve stale event types after dispose.
+            _eventTypes.Clear();
+        });
     }
 
     public void AddDynamicSubscription<TIntegrationEventHandler>(string eventName)
         where TIntegrationEventHandler : IDynamicIntegrationEventHandler
-        => AddHandlerSubscription(SubscriptionInfo.Dynamic(typeof(TIntegrationEventHandler)), eventName, eventType: null);
+        => WithLock(() => AddHandlerSubscription(SubscriptionInfo.Dynamic(typeof(TIntegrationEventHandler)), eventName, eventType: null));
 
     public void AddSubscription<TIntegrationEvent, TIntegrationEventHandler>()
         where TIntegrationEvent : IntegrationEvent
         where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>
     {
         var eventName = GetEventKey<TIntegrationEvent>();
-        AddHandlerSubscription(SubscriptionInfo.Typed(typeof(TIntegrationEventHandler)), eventName, typeof(TIntegrationEvent));
+        WithLock(() => AddHandlerSubscription(SubscriptionInfo.Typed(typeof(TIntegrationEventHandler)), eventName, typeof(TIntegrationEvent)));
     }
 
     public void AddBatchSubscription<TIntegrationEvent, TIntegrationEventHandler>(IntegrationEventBatchOptions options)
@@ -41,22 +41,23 @@ public class InMemoryEventBusSubscriptionsManager : IEventBusSubscriptionsManage
         where TIntegrationEventHandler : IIntegrationEventBatchHandler<TIntegrationEvent>
     {
         var eventName = GetEventKey<TIntegrationEvent>();
-        AddHandlerSubscription(SubscriptionInfo.Batch(typeof(TIntegrationEventHandler), options), eventName, typeof(TIntegrationEvent));
+        WithLock(() => AddHandlerSubscription(SubscriptionInfo.Batch(typeof(TIntegrationEventHandler), options), eventName, typeof(TIntegrationEvent)));
     }
 
     private void AddHandlerSubscription(SubscriptionInfo subscription, string eventName, Type? eventType)
     {
-        if (!HasSubscriptionsForEvent(eventName))
+        if (!_handlers.TryGetValue(eventName, out var handlers))
         {
-            _handlers.Add(eventName, new List<SubscriptionInfo>());
+            handlers = new List<SubscriptionInfo>();
+            _handlers.Add(eventName, handlers);
         }
 
-        if (_handlers[eventName].Any(s => s.HandlerType == subscription.HandlerType))
+        if (handlers.Any(s => s.HandlerType == subscription.HandlerType))
         {
             throw new ArgumentException($"Handler Type {subscription.HandlerType.Name} already registered for '{eventName}'", "handlerType");
         }
 
-        _handlers[eventName].Add(subscription);
+        handlers.Add(subscription);
         if (eventType != null && !_eventTypes.Contains(eventType))
         {
             _eventTypes.Add(eventType);
@@ -66,16 +67,27 @@ public class InMemoryEventBusSubscriptionsManager : IEventBusSubscriptionsManage
     public void RemoveDynamicSubscription<TIntegrationEventHandler>(string eventName)
         where TIntegrationEventHandler : IDynamicIntegrationEventHandler
     {
-        var handlerToRemove = FindDynamicSubscriptionToRemove<TIntegrationEventHandler>(eventName);
-        DoRemoveHandler(eventName, handlerToRemove);
+        string? removedEventName = null;
+        WithLock(() =>
+        {
+            var handlerToRemove = FindSubscriptionToRemove(eventName, typeof(TIntegrationEventHandler));
+            removedEventName = DoRemoveHandler(eventName, handlerToRemove);
+        });
+        RaiseOnEventRemoved(removedEventName);
     }
 
     public void RemoveSubscription<TIntegrationEvent, TIntegrationEventHandler>()
         where TIntegrationEvent : IntegrationEvent
         where TIntegrationEventHandler : IIntegrationEventHandler<TIntegrationEvent>
     {
-        var handlerToRemove = FindSubscriptionToRemove(eventName: GetEventKey<TIntegrationEvent>(), typeof(TIntegrationEventHandler));
-        DoRemoveHandler(GetEventKey<TIntegrationEvent>(), handlerToRemove);
+        var eventName = GetEventKey<TIntegrationEvent>();
+        string? removedEventName = null;
+        WithLock(() =>
+        {
+            var handlerToRemove = FindSubscriptionToRemove(eventName, typeof(TIntegrationEventHandler));
+            removedEventName = DoRemoveHandler(eventName, handlerToRemove);
+        });
+        RaiseOnEventRemoved(removedEventName);
     }
 
     public void RemoveBatchSubscription<TIntegrationEvent, TIntegrationEventHandler>()
@@ -83,64 +95,100 @@ public class InMemoryEventBusSubscriptionsManager : IEventBusSubscriptionsManage
         where TIntegrationEventHandler : IIntegrationEventBatchHandler<TIntegrationEvent>
     {
         var eventName = GetEventKey<TIntegrationEvent>();
-        var handlerToRemove = FindSubscriptionToRemove(eventName, typeof(TIntegrationEventHandler));
-        DoRemoveHandler(eventName, handlerToRemove);
+        string? removedEventName = null;
+        WithLock(() =>
+        {
+            var handlerToRemove = FindSubscriptionToRemove(eventName, typeof(TIntegrationEventHandler));
+            removedEventName = DoRemoveHandler(eventName, handlerToRemove);
+        });
+        RaiseOnEventRemoved(removedEventName);
     }
 
-    private void DoRemoveHandler(string eventName, SubscriptionInfo subsToRemove)
+    /// <returns>Event name when the last handler for that event was removed; otherwise null.</returns>
+    private string? DoRemoveHandler(string eventName, SubscriptionInfo? subsToRemove)
     {
-        if (subsToRemove != null)
+        if (subsToRemove == null || !_handlers.TryGetValue(eventName, out var handlers))
         {
-            _handlers[eventName].Remove(subsToRemove);
-            if (!_handlers[eventName].Any())
-            {
-                _handlers.Remove(eventName);
-                var eventType = _eventTypes.SingleOrDefault(e => e.Name == eventName);
-                if (eventType != null)
-                {
-                    _eventTypes.Remove(eventType);
-                }
-
-                RaiseOnEventRemoved(eventName);
-            }
+            return null;
         }
+
+        handlers.Remove(subsToRemove);
+        if (handlers.Count != 0)
+        {
+            return null;
+        }
+
+        _handlers.Remove(eventName);
+        var eventType = _eventTypes.SingleOrDefault(e => e.Name == eventName);
+        if (eventType != null)
+        {
+            _eventTypes.Remove(eventType);
+        }
+
+        return eventName;
     }
 
     public IEnumerable<SubscriptionInfo> GetHandlersForEvent<TIntegrationEvent>()
         where TIntegrationEvent : IntegrationEvent
+        => GetHandlersForEvent(GetEventKey<TIntegrationEvent>());
+
+    public IEnumerable<SubscriptionInfo> GetHandlersForEvent(string eventName)
+        => WithLock(() =>
+            _handlers.TryGetValue(eventName, out var list)
+                ? list.ToArray()
+                : Array.Empty<SubscriptionInfo>());
+
+    private void RaiseOnEventRemoved(string? eventName)
     {
-        var key = GetEventKey<TIntegrationEvent>();
-        return GetHandlersForEvent(key);
+        if (eventName == null)
+        {
+            return;
+        }
+
+        OnEventRemoved?.Invoke(this, eventName);
     }
 
-    public IEnumerable<SubscriptionInfo> GetHandlersForEvent(string eventName) => _handlers[eventName];
-
-    private void RaiseOnEventRemoved(string eventName)
-    {
-        var handler = OnEventRemoved;
-        handler?.Invoke(this, eventName);
-    }
-
-    private SubscriptionInfo FindDynamicSubscriptionToRemove<TIntegrationEventHandler>(string eventName)
-        where TIntegrationEventHandler : IDynamicIntegrationEventHandler
-        => FindSubscriptionToRemove(eventName, typeof(TIntegrationEventHandler));
-
-    private SubscriptionInfo FindSubscriptionToRemove(string eventName, Type handlerType)
-        => !HasSubscriptionsForEvent(eventName) ? null : _handlers[eventName].SingleOrDefault(s => s.HandlerType == handlerType);
+    private SubscriptionInfo? FindSubscriptionToRemove(string eventName, Type handlerType)
+        => !_handlers.TryGetValue(eventName, out var handlers)
+            ? null
+            : handlers.SingleOrDefault(s => s.HandlerType == handlerType);
 
     public bool HasSubscriptionsForEvent<TIntegrationEvent>()
         where TIntegrationEvent : IntegrationEvent
-    {
-        var key = GetEventKey<TIntegrationEvent>();
-        return HasSubscriptionsForEvent(key);
-    }
+        => HasSubscriptionsForEvent(GetEventKey<TIntegrationEvent>());
 
     public bool HasSubscriptionsForEvent(string eventName)
-        => _handlers.ContainsKey(eventName);
+        => WithLock(() => _handlers.ContainsKey(eventName));
 
     public Type GetEventTypeByName(string eventName)
-        => _eventTypes.SingleOrDefault(t => t.Name == eventName);
+        => WithLock(() => _eventTypes.SingleOrDefault(t => t.Name == eventName));
 
     public string GetEventKey<TIntegrationEvent>()
         => typeof(TIntegrationEvent).Name;
+
+    private void WithLock(Action action)
+    {
+        _sync.Wait();
+        try
+        {
+            action();
+        }
+        finally
+        {
+            _sync.Release();
+        }
+    }
+
+    private T WithLock<T>(Func<T> func)
+    {
+        _sync.Wait();
+        try
+        {
+            return func();
+        }
+        finally
+        {
+            _sync.Release();
+        }
+    }
 }
