@@ -8,10 +8,10 @@
 >
 > **Предыдущий план:** —
 >
-> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H4 M6 L0.
+> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H3 M6 L0.
 
 **CodeRabbit:**
-- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H4 M6 L0.
+- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H3 M6 L0.
 
 **PR:** [#1](https://github.com/denis-peshkov/Cross.EventBus/pull/1) (`merge dev into master`).
 
@@ -22,9 +22,6 @@
 ---
 
 ## Высокий (логика / licensing / auth model)
-
-### H8. IntegrationEventLog recovery
-⬜ `PublishingFailed` must be recoverable for retry. (Event-type discovery → ✅ #H8.1; ResilientTransaction replay + Event.Id idempotency → ✅ #H8.2)
 
 ### H9. Subscriptions manager Clear / event key
 ⬜ `Clear()` should clear `_eventTypes` if reuse is supported; `GetEventKey` by simple name can collide across namespaces.
@@ -95,6 +92,7 @@
 
 | # | Суть |
 |---|---|
+| ✅ #H8.3 PublishingFailed recoverable | `RetrieveEventLogsPendingToPublish` includes `PublishingFailed` with `NotPublished` so `PublishEventsThroughEventBus` can retry |
 | ✅ #H8.2 ResilientTransaction replay + outbox idempotency | Retry rehydrates rolled-back Unchanged→Added/Modified; `SaveEvent` idempotent by `IntegrationEvent.Id` (PK), not TransactionId |
 | ✅ #H8.1 Outbox event-type discovery | Resolve by FullName / short name among `IntegrationEvent` assignable types — not `EndsWith("IntegrationEvent")` |
 | ✅ #H5 EventBusService enrich scope | Publish enrich: HTTP `RequestServices` or ambient `ScopeServiceProviderAccessorContext`; never empty `CreateScope` — throw if neither; job fills accessor + ambient |
@@ -150,5 +148,5 @@
 
 ## Приоритет фиксов
 
-1. **H8–H11**, затем **M3–M9**.
+1. **H9–H11**, затем **M3–M9**.
 2. Product backlog вне дельты → [`TO-DO.md`](TO-DO.md).

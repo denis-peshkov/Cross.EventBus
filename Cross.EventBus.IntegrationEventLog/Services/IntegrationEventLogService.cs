@@ -1,4 +1,4 @@
-﻿﻿namespace Cross.EventBus.IntegrationEventLog.Services;
+﻿namespace Cross.EventBus.IntegrationEventLog.Services;
 
 public class IntegrationEventLogService : IIntegrationEventLogService, IAsyncDisposable
 {
@@ -28,9 +28,12 @@ public class IntegrationEventLogService : IIntegrationEventLogService, IAsyncDis
     public async Task<IEnumerable<IntegrationEventLogEntryEntity>> RetrieveEventLogsPendingToPublish(Guid transactionId)
     {
         var tid = transactionId.ToString();
+        // NotPublished = first attempt; PublishingFailed = eligible for recovery retry via the same path.
         var result = await _integrationEventLogContext
             .IntegrationEventLog
-            .Where(e => e.TransactionId == tid && e.State == EventStateEnum.NotPublished)
+            .Where(e => e.TransactionId == tid
+                        && (e.State == EventStateEnum.NotPublished
+                            || e.State == EventStateEnum.PublishingFailed))
             .ToListAsync()
             .ConfigureAwait(false);
         if (result.Any())

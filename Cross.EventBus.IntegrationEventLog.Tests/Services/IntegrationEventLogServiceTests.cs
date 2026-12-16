@@ -1,4 +1,4 @@
-﻿namespace Cross.EventBus.IntegrationEventLog.Tests.Services;
+﻿﻿namespace Cross.EventBus.IntegrationEventLog.Tests.Services;
 
 [TestFixture]
 public class IntegrationEventLogServiceTests
@@ -66,5 +66,68 @@ public class IntegrationEventLogServiceTests
 
         (await context.IntegrationEventLog.CountAsync()).Should().Be(1);
         (await context.IntegrationEventLog.SingleAsync()).TransactionId.Should().Be(transactionId.ToString());
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task RetrieveEventLogsPendingToPublish_ShouldIncludePublishingFailed_ForRetry()
+    {
+        var options = CreateInMemoryOptions();
+        await using var context = new IntegrationEventLogContext(options);
+        var service = new IntegrationEventLogService(context);
+        var transactionId = Guid.NewGuid();
+
+        var notPublished = new IntegrationEventLogEntryEntity(new TestLogIntegrationEvent(), transactionId);
+        var failed = new IntegrationEventLogEntryEntity(new TestLogIntegrationEvent(), transactionId)
+        {
+            State = EventStateEnum.PublishingFailed
+        };
+        var published = new IntegrationEventLogEntryEntity(new TestLogIntegrationEvent(), transactionId)
+        {
+            State = EventStateEnum.Published
+        };
+        var inProgress = new IntegrationEventLogEntryEntity(new TestLogIntegrationEvent(), transactionId)
+        {
+            State = EventStateEnum.InProgress
+        };
+        var otherTransaction = new IntegrationEventLogEntryEntity(new TestLogIntegrationEvent(), Guid.NewGuid())
+        {
+            State = EventStateEnum.PublishingFailed
+        };
+
+        context.IntegrationEventLog.AddRange(notPublished, failed, published, inProgress, otherTransaction);
+        await context.SaveChangesAsync();
+
+        var pending = (await service.RetrieveEventLogsPendingToPublish(transactionId)).ToList();
+
+        pending.Select(e => e.Id).Should().BeEquivalentTo(new[] { notPublished.Id, failed.Id });
+        pending.Should().OnlyContain(e =>
+            e.State == EventStateEnum.NotPublished || e.State == EventStateEnum.PublishingFailed);
+        pending.Should().OnlyContain(e => e.IntegrationEvent != null);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task RetrieveEventLogsPendingToPublish_ShouldReturnEmpty_WhenOnlyTerminalOrInProgress()
+    {
+        var options = CreateInMemoryOptions();
+        await using var context = new IntegrationEventLogContext(options);
+        var service = new IntegrationEventLogService(context);
+        var transactionId = Guid.NewGuid();
+
+        context.IntegrationEventLog.AddRange(
+            new IntegrationEventLogEntryEntity(new TestLogIntegrationEvent(), transactionId)
+            {
+                State = EventStateEnum.Published
+            },
+            new IntegrationEventLogEntryEntity(new TestLogIntegrationEvent(), transactionId)
+            {
+                State = EventStateEnum.InProgress
+            });
+        await context.SaveChangesAsync();
+
+        var pending = await service.RetrieveEventLogsPendingToPublish(transactionId);
+
+        pending.Should().BeEmpty();
     }
 }
