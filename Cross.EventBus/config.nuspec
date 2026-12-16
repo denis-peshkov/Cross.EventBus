@@ -1,19 +1,27 @@
-﻿<?xml version="1.0"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
   <metadata>
     <id>Cross.EventBus</id>
-    <version>1.0.0</version>
-    <authors>Guru</authors>
-    <owners>Guru</owners>
-    <license type="expression">Apache-2.0</license>
-    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <version>0.0.0</version>
+    <authors>Denis Peshkov</authors>
+    <owners>Denis Peshkov</owners>
     <projectUrl>https://github.com/denis-peshkov/Cross.EventBus</projectUrl>
-    <repository type="git" url="https://github.com/denis-peshkov/Cross.EventBus" />
-    <releaseNotes>
-      Initial version.
-    </releaseNotes>
+    <repository type="git" url="https://github.com/denis-peshkov/Cross.EventBus.git" />
+    <icon>icon.png</icon>
+    <readme>README.md</readme>
+    <copyright>Copyright 2026 Denis Peshkov</copyright>
+    <license type="file">LICENSE.md</license>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <description>EventBus — open source библиотека на C# для .NET, упрощающая работу с шиной данных при построении распределённых приложений и реализации SOA (service oriented architecture). Message broker: RabbitMQ, Azure Service Bus или In-Memory (область видимости In-Memory ограничена процессом).</description>
-    <tags>EventBus SOA RabbitMQ AzureServiceBus Messaging NetCore</tags>
+    <tags>EventBus SOA RabbitMQ AzureServiceBus Messaging NetCore AspNetCore</tags>
+    <releaseNotes><![CDATA[
+Cross.EventBus: integration-event bus facade for .NET (AddCrossEventBus, handlers, batch consumers).
+
+Breaking changes: https://github.com/denis-peshkov/Cross.EventBus/blob/master/docs/BREAKING.md
+
+Transports: Cross.EventBus.Providers.RabbitMQ, Cross.EventBus.Providers.AzureServiceBus.
+Outbox: Cross.EventBus.IntegrationEventLog.
+]]></releaseNotes>
     <dependencies>
     </dependencies>
   </metadata>
@@ -23,5 +31,8 @@
     <file src="bin\Release\net9.0\Cross.EventBus*.*" target="lib\net9.0" />
     <file src="bin\Release\net10.0\Cross.EventBus*.*" target="lib\net10.0" />
     <file src="bin\Release\net11.0\Cross.EventBus*.*" target="lib\net11.0" />
+    <file src="..\LICENSE.md" target="LICENSE.md" />
+    <file src="..\README.md" target="" />
+    <file src="..\icon.png" target="" />
   </files>
 </package>

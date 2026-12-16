@@ -1,19 +1,24 @@
-﻿<?xml version="1.0"?>
+<?xml version="1.0" encoding="utf-8"?>
 <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
   <metadata>
     <id>Cross.EventBus.Providers.AzureServiceBus</id>
-    <version>1.0.0</version>
-    <authors>Guru</authors>
-    <owners>Guru</owners>
-    <license type="expression">Apache-2.0</license>
+    <version>0.0.0</version>
+    <authors>Denis Peshkov</authors>
+    <owners>Denis Peshkov</owners>
+    <projectUrl>https://github.com/denis-peshkov/Cross.EventBus</projectUrl>
+    <repository type="git" url="https://github.com/denis-peshkov/Cross.EventBus.git" />
+    <icon>icon.png</icon>
+    <readme>README.md</readme>
+    <copyright>Copyright 2026 Denis Peshkov</copyright>
+    <license type="file">LICENSE.md</license>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
-    <projectUrl>https://github.com/denis-peshkov/Cross.EventBus.Providers.AzureServiceBus</projectUrl>
-    <repository type="git" url="https://github.com/denis-peshkov/Cross.EventBus.Providers.AzureServiceBus" />
-    <releaseNotes>
-      Initial version.
-    </releaseNotes>
-    <description>Written on C#.</description>
-    <tags>NetCore</tags>
+    <description>Azure Service Bus-транспорт для Cross.EventBus: publish/subscribe через IEventBusTransport, topology (topic/subscription/rule), health checks и UseAzureServiceBus на IEventBusBuilder. Подключается вместе с facade Cross.EventBus.</description>
+    <tags>EventBus AzureServiceBus Messaging SOA NetCore AspNetCore</tags>
+    <releaseNotes><![CDATA[
+Cross.EventBus.Providers.AzureServiceBus: Azure Service Bus transport for Cross.EventBus.
+
+Breaking changes: https://github.com/denis-peshkov/Cross.EventBus/blob/master/docs/BREAKING.md
+]]></releaseNotes>
     <dependencies>
     </dependencies>
   </metadata>
@@ -23,5 +28,8 @@
     <file src="bin\Release\net9.0\Cross.EventBus.Providers.AzureServiceBus*.*" target="lib\net9.0" />
     <file src="bin\Release\net10.0\Cross.EventBus.Providers.AzureServiceBus*.*" target="lib\net10.0" />
     <file src="bin\Release\net11.0\Cross.EventBus.Providers.AzureServiceBus*.*" target="lib\net11.0" />
+    <file src="..\LICENSE.md" target="LICENSE.md" />
+    <file src="..\README.md" target="" />
+    <file src="..\icon.png" target="" />
   </files>
 </package>
