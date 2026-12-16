@@ -43,10 +43,6 @@ Main Features:
 
   `UseOutbox<TDbContext>` (`Cross.EventBus.IntegrationEventLog`) stores integration events in the database and publishes them after commit.
 
-Brand assets: [brand.svg](brand.svg), [brand.png](brand.png), [brand.ico](brand.ico), [icon.ico](icon.ico), [img/](img/).
-
-Backlog: [`docs/TO-DO.md`](docs/TO-DO.md).
-
 ## Packages
 
 | Package | Role |
@@ -266,27 +262,9 @@ Contribution is welcomed. If you would like to provide a PR please add some test
 - [Open pull requests](https://github.com/denis-peshkov/Cross.EventBus/pulls)
 - [Contributing](docs/CONTRIBUTING.md)
 
-## How To's
-
-Please use the [Wiki](https://github.com/denis-peshkov/Cross.EventBus/wiki) for documentation and usage examples.
-
-Getting started and package roles are in this README. Behaviour is covered by `Cross.EventBus.Tests`, provider tests, and `Cross.EventBus.IntegrationEventLog.Tests` (clone the repository; test projects are not in the NuGet packages).
-
 ## Roadmap
 
-- ~~Fluent `AddCrossEventBus` + `AddHandler` (subscribe on host start)~~
-- ~~Per-handler endpoint name~~
-- ~~Endpoint name formatter~~
-- ~~Batch consumers~~
-- Job consumers
-- Several handlers on one queue
-- Opt out of automatic subscribe
-- Sagas / state machines
-- Amazon SQS (SNS+SQS) transport
-- Apache Kafka transport
-- In-Memory transport
-
-Details: [`docs/TO-DO.md`](docs/TO-DO.md).
+Open items: [`docs/TO-DO.md`](docs/TO-DO.md).
 
 ## Release notes
 
