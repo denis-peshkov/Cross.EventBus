@@ -1,0 +1,214 @@
+# Reusable stages for one package: Resolve version → Build & pack → Tag & NuGet push.
+# Called from dotnet-multi-async.yml publish-* jobs (workflow_call = separate job blocks in the UI).
+name: Pack async package
+
+on:
+  workflow_call:
+    inputs:
+      package_id:
+        required: true
+        type: string
+      nuspec:
+        required: true
+        type: string
+      tag_prefix:
+        required: true
+        type: string
+      bump:
+        required: true
+        type: string
+        description: 'major | minor | patch'
+      sibling_corridor:
+        required: true
+        type: string
+      version_floor:
+        required: true
+        type: string
+        description: GitVersion MajorMinorPatch — pack/tag must be >= this
+    secrets:
+      TAGTOKEN:
+        required: true
+
+env:
+  BUILD_CONFIG: 'Release'
+
+jobs:
+  resolve-version:
+    name: Resolve version
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    outputs:
+      new_version: ${{ steps.version.outputs.new_version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Next SemVer from per-package tags
+        id: semver
+        uses: mathieudutour/github-tag-action@v6.2
+        with:
+          github_token: ${{ github.token }}
+          tag_prefix: ${{ inputs.tag_prefix }}
+          default_bump: ${{ inputs.bump }}
+          default_version: ${{ inputs.version_floor }}
+          release_branches: master
+          dry_run: true
+
+      - name: Apply GitVersion floor
+        id: version
+        env:
+          VERSION_FLOOR: ${{ inputs.version_floor }}
+          TAG_PREFIX: ${{ inputs.tag_prefix }}
+          BUMPED: ${{ steps.semver.outputs.new_version }}
+        run: |
+          set -euo pipefail
+          floor="${VERSION_FLOOR#v}"
+          bumped="${BUMPED#v}"
+          floor="${floor%%-*}"
+          floor="${floor%%+*}"
+          bumped="${bumped%%-*}"
+          bumped="${bumped%%+*}"
+
+          existing="$(
+            git tag -l "${TAG_PREFIX}*" \
+              | sed "s|^${TAG_PREFIX}||" \
+              | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' \
+              | sort -V \
+              | tail -n1 || true
+          )"
+
+          if [[ -z "${existing}" ]]; then
+            final="${floor}"
+          else
+            final="$(printf '%s\n%s\n' "${bumped}" "${floor}" | sort -V | tail -n1)"
+          fi
+
+          echo "floor=${floor} existing=${existing:-<none>} bumped=${bumped} → final=${final}"
+          echo "new_version=${final}" >> "$GITHUB_OUTPUT"
+
+  build-pack:
+    name: Build and pack
+    needs: resolve-version
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            7.0.x
+            8.0.x
+            9.0.x
+            10.0.x
+            11.0.x
+
+      - name: Setup NuGet
+        uses: NuGet/setup-nuget@v2.0.0
+
+      - name: Build package with release version
+        env:
+          PKG_VERSION: ${{ needs.resolve-version.outputs.new_version }}
+          PACKAGE_ID: ${{ inputs.package_id }}
+        run: |
+          set -euo pipefail
+          csproj="${PACKAGE_ID}/${PACKAGE_ID}.csproj"
+          test -f "${csproj}"
+          dotnet build "${csproj}" -c "$BUILD_CONFIG" \
+            -p:Version="${PKG_VERSION}" \
+            -p:AssemblyVersion="${PKG_VERSION}" \
+            -p:FileVersion="${PKG_VERSION}" \
+            -p:InformationalVersion="${PKG_VERSION}"
+
+      - name: Update nuspec dependencies
+        uses: denis-peshkov/update-nuspec-action@v3
+
+      - name: Inject sibling nuspec dependency corridors
+        run: bash .github/workflows/scripts/inject-sibling-nuspec-deps.sh "${{ inputs.sibling_corridor }}"
+
+      - name: Nuget Pack
+        run: nuget pack ${{ inputs.nuspec }} -Symbols -Version ${{ needs.resolve-version.outputs.new_version }}
+
+      - name: Upload nupkg
+        uses: actions/upload-artifact@v4
+        with:
+          name: nupkg-${{ inputs.package_id }}
+          path: |
+            **/${{ inputs.package_id }}.${{ needs.resolve-version.outputs.new_version }}.symbols.nupkg
+            **/${{ inputs.package_id }}.${{ needs.resolve-version.outputs.new_version }}.nupkg
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Tag and NuGet push
+    needs: [resolve-version, build-pack]
+    if: >
+      github.ref == 'refs/heads/master' ||
+      startsWith(github.ref, 'refs/heads/release/') ||
+      startsWith(github.ref, 'refs/heads/hotfix/') ||
+      github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Download nupkg
+        uses: actions/download-artifact@v4
+        with:
+          name: nupkg-${{ inputs.package_id }}
+
+      - name: Setup NuGet
+        uses: NuGet/setup-nuget@v2.0.0
+
+      - name: Create per-package tag
+        if: github.ref == 'refs/heads/master' && needs.resolve-version.outputs.new_version != ''
+        env:
+          NEW_VERSION: ${{ needs.resolve-version.outputs.new_version }}
+          TAG_PREFIX: ${{ inputs.tag_prefix }}
+        run: git tag "${TAG_PREFIX}${NEW_VERSION}"
+
+      - name: Push per-package git Tag
+        if: github.ref == 'refs/heads/master' && needs.resolve-version.outputs.new_version != ''
+        env:
+          TAGTOKEN: ${{ secrets.TAGTOKEN }}
+          NEW_VERSION: ${{ needs.resolve-version.outputs.new_version }}
+          TAG_PREFIX: ${{ inputs.tag_prefix }}
+        run: |
+          set -euo pipefail
+          git config --global user.name 'Denis Peshkov'
+          git config --global user.email 'denis.peshkov@outlook.com'
+          git remote set-url origin "https://x-access-token:${TAGTOKEN}@github.com/${{ github.repository }}"
+          git push origin "${TAG_PREFIX}${NEW_VERSION}"
+
+      - name: NuGet Login (OIDC → temp API key)
+        uses: NuGet/login@v1
+        id: nuget-login
+        with:
+          user: peshkov
+
+      - name: Nuget Push
+        env:
+          NEW_VERSION: ${{ needs.resolve-version.outputs.new_version }}
+          PACKAGE_ID: ${{ inputs.package_id }}
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: |
+          set -euo pipefail
+          nuget push "**/${PACKAGE_ID}.${NEW_VERSION}.symbols.nupkg" \
+            -ApiKey "${NUGET_API_KEY}" \
+            -Source https://api.nuget.org/v3/index.json \
+            -SkipDuplicate
