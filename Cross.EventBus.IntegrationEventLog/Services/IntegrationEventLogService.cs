@@ -1,4 +1,4 @@
-﻿namespace Cross.EventBus.IntegrationEventLog.Services;
+﻿﻿namespace Cross.EventBus.IntegrationEventLog.Services;
 
 public class IntegrationEventLogService : IIntegrationEventLogService, IAsyncDisposable
 {
@@ -17,6 +17,12 @@ public class IntegrationEventLogService : IIntegrationEventLogService, IAsyncDis
             new DbContextOptionsBuilder<IntegrationEventLogContext>()
                 .UseSqlServer(dbConnection)
                 .Options);
+    }
+
+    internal IntegrationEventLogService(IntegrationEventLogContext integrationEventLogContext)
+    {
+        _integrationEventLogContext = integrationEventLogContext
+            ?? throw new ArgumentNullException(nameof(integrationEventLogContext));
     }
 
     public async Task<IEnumerable<IntegrationEventLogEntryEntity>> RetrieveEventLogsPendingToPublish(Guid transactionId)
@@ -47,17 +53,38 @@ public class IntegrationEventLogService : IIntegrationEventLogService, IAsyncDis
         return Enumerable.Empty<IntegrationEventLogEntryEntity>();
     }
 
-    public Task SaveEvent(IntegrationEvent ev, IDbContextTransaction transaction)
+    public async Task SaveEvent(IntegrationEvent ev, IDbContextTransaction transaction)
     {
         if (transaction == null)
         {
             throw new ArgumentNullException(nameof(transaction));
         }
 
-        var eventLogEntry = new IntegrationEventLogEntryEntity(ev, transaction.TransactionId);
         _integrationEventLogContext.Database.UseTransaction(transaction.GetDbTransaction());
+        await EnsureEventLogEntryAsync(ev, transaction.TransactionId).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Idempotent outbox insert keyed by <see cref="IntegrationEvent.Id"/> (table PK).
+    /// Clears tracker leftovers from a previous failed attempt; skips when the row already exists
+    /// (execution-strategy replay or ambiguous commit after success).
+    /// </summary>
+    internal async Task EnsureEventLogEntryAsync(IntegrationEvent ev, Guid transactionId)
+    {
+        _integrationEventLogContext.ChangeTracker.Clear();
+
+        var exists = await _integrationEventLogContext.IntegrationEventLog
+            .AsNoTracking()
+            .AnyAsync(e => e.Id == ev.Id)
+            .ConfigureAwait(false);
+        if (exists)
+        {
+            return;
+        }
+
+        var eventLogEntry = new IntegrationEventLogEntryEntity(ev, transactionId);
         _integrationEventLogContext.IntegrationEventLog.Add(eventLogEntry);
-        return _integrationEventLogContext.SaveChangesAsync();
+        await _integrationEventLogContext.SaveChangesAsync().ConfigureAwait(false);
     }
 
     public Task MarkEventAsPublished(Guid eventId)

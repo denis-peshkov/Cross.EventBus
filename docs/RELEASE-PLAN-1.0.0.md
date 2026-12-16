@@ -24,7 +24,7 @@
 ## Высокий (логика / licensing / auth model)
 
 ### H8. IntegrationEventLog recovery
-⬜ `ResilientTransaction` replay after partial saves; `PublishingFailed` must be recoverable for retry. (Event-type discovery → ✅ #H8.1)
+⬜ `PublishingFailed` must be recoverable for retry. (Event-type discovery → ✅ #H8.1; ResilientTransaction replay + Event.Id idempotency → ✅ #H8.2)
 
 ### H9. Subscriptions manager Clear / event key
 ⬜ `Clear()` should clear `_eventTypes` if reuse is supported; `GetEventKey` by simple name can collide across namespaces.
@@ -95,6 +95,7 @@
 
 | # | Суть |
 |---|---|
+| ✅ #H8.2 ResilientTransaction replay + outbox idempotency | Retry rehydrates rolled-back Unchanged→Added/Modified; `SaveEvent` idempotent by `IntegrationEvent.Id` (PK), not TransactionId |
 | ✅ #H8.1 Outbox event-type discovery | Resolve by FullName / short name among `IntegrationEvent` assignable types — not `EndsWith("IntegrationEvent")` |
 | ✅ #H5 EventBusService enrich scope | Publish enrich: HTTP `RequestServices` or ambient `ScopeServiceProviderAccessorContext`; never empty `CreateScope` — throw if neither; job fills accessor + ambient |
 | ✅ #H5.1 Batch flush no ambient | No `ScopeServiceProviderAccessorContext` on batch flush; bulk ingest only; outbound publish (if any) wraps like a job |
