@@ -1,7 +1,9 @@
-# Composite template (not a workflow): bump per-package SemVer, pack, optional tag + NuGet push.
+# Composite template (not a workflow): resolve per-package SemVer from GitVersion floor + tag bump, build, pack, tag, push.
 # Called from steps in .github/workflows/dotnet-multi-async.yml.
 name: Pack async package
-description: Bump per-package SemVer, nuget pack, optional git tag and NuGet push
+description: >-
+  Floor SemVer from GitVersion (test job), bump from per-package tags (never below floor),
+  build the package with that version, nuget pack, optional git tag and NuGet push
 
 inputs:
   package_id:
@@ -16,12 +18,12 @@ inputs:
   bump:
     required: true
     description: 'major | minor | patch'
-  artifact_name:
-    required: true
-    description: build job artifact name with bin/Release and nuspec
   sibling_corridor:
     required: true
     description: 'SemVer corridor for Cross.EventBus* sibling deps in nuspec, e.g. [1.0.0,2.0.0)'
+  version_floor:
+    required: true
+    description: 'GitVersion MajorMinorPatch from the test job — pack/tag must be >= this'
 
 runs:
   using: composite
@@ -36,17 +38,24 @@ runs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # Disabling shallow clones is recommended for improving the relevancy of reporting
+          fetch-tags: true
           # Avoid persisting GITHUB_TOKEN so tag push can authenticate as TAGTOKEN (admin ruleset bypass).
           persist-credentials: false
 
-      # Fresh runner has sources only (checkout); DLL for nuget pack come from build job artifact.
-      - uses: actions/download-artifact@v4
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
         with:
-          name: ${{ inputs.artifact_name }}
+          dotnet-version: |
+            7.0.x
+            8.0.x
+            9.0.x
+            10.0.x
+            11.0.x
 
       - name: Setup NuGet
         uses: NuGet/setup-nuget@v2.0.0
 
+      # Candidate bump from last per-package tag (dry-run). Floor / first-tag rules applied in the next step.
       - name: Next SemVer from per-package tags
         id: semver
         uses: mathieudutour/github-tag-action@v6.2
@@ -54,9 +63,61 @@ runs:
           github_token: ${{ github.token }}
           tag_prefix: ${{ inputs.tag_prefix }}
           default_bump: ${{ inputs.bump }}
-          default_version: 0.0.0
+          default_version: ${{ inputs.version_floor }}
           release_branches: master
           dry_run: true
+
+      # Contract: package SemVer = GitVersion floor, then per-package bump — never below the floor.
+      # No package tags yet → publish exactly the floor (do not invent 0.x from an empty history).
+      - name: Apply GitVersion floor
+        id: version
+        shell: bash
+        env:
+          VERSION_FLOOR: ${{ inputs.version_floor }}
+          TAG_PREFIX: ${{ inputs.tag_prefix }}
+          BUMPED: ${{ steps.semver.outputs.new_version }}
+        run: |
+          set -euo pipefail
+          floor="${VERSION_FLOOR#v}"
+          bumped="${BUMPED#v}"
+          # Strip pre-release / build metadata for NuGet package version compare.
+          floor="${floor%%-*}"
+          floor="${floor%%+*}"
+          bumped="${bumped%%-*}"
+          bumped="${bumped%%+*}"
+
+          existing="$(
+            git tag -l "${TAG_PREFIX}*" \
+              | sed "s|^${TAG_PREFIX}||" \
+              | grep -E '^[0-9]+\.[0-9]+\.[0-9]+' \
+              | sort -V \
+              | tail -n1 || true
+          )"
+
+          if [[ -z "${existing}" ]]; then
+            final="${floor}"
+          else
+            final="$(printf '%s\n%s\n' "${bumped}" "${floor}" | sort -V | tail -n1)"
+          fi
+
+          echo "floor=${floor} existing=${existing:-<none>} bumped=${bumped} → final=${final}"
+          echo "new_version=${final}" >> "$GITHUB_OUTPUT"
+
+      # Release build with package SemVer (DLL == nupkg). Test job does not stamp publish versions.
+      - name: Build package with release version
+        shell: bash
+        env:
+          PKG_VERSION: ${{ steps.version.outputs.new_version }}
+          PACKAGE_ID: ${{ inputs.package_id }}
+        run: |
+          set -euo pipefail
+          csproj="${PACKAGE_ID}/${PACKAGE_ID}.csproj"
+          test -f "${csproj}"
+          dotnet build "${csproj}" -c Release \
+            -p:Version="${PKG_VERSION}" \
+            -p:AssemblyVersion="${PKG_VERSION}" \
+            -p:FileVersion="${PKG_VERSION}" \
+            -p:InformationalVersion="${PKG_VERSION}"
 
       # Fill nuspec <dependencies> from external PackageReference in csproj (committed nuspecs stay empty of siblings).
       - name: Update nuspec dependencies
@@ -69,23 +130,23 @@ runs:
 
       - name: Nuget Pack
         shell: bash
-        run: nuget pack ${{ inputs.nuspec }} -Symbols -Version ${{ steps.semver.outputs.new_version }}
+        run: nuget pack ${{ inputs.nuspec }} -Symbols -Version ${{ steps.version.outputs.new_version }}
 
       - name: Create per-package tag
-        if: github.ref == 'refs/heads/master' && steps.semver.outputs.new_version != ''
+        if: github.ref == 'refs/heads/master' && steps.version.outputs.new_version != ''
         shell: bash
-        run: git tag ${{ inputs.tag_prefix }}${{ steps.semver.outputs.new_version }}
+        run: git tag ${{ inputs.tag_prefix }}${{ steps.version.outputs.new_version }}
 
       - name: Push per-package git Tag
         if: >
           github.ref == 'refs/heads/master' &&
-          steps.semver.outputs.new_version != ''
+          steps.version.outputs.new_version != ''
         shell: bash
         run: >
           git config --global user.name 'Denis Peshkov' &&
           git config --global user.email 'denis.peshkov@outlook.com' &&
           git remote set-url origin https://x-access-token:${TAGTOKEN}@github.com/${{ github.repository }} &&
-          git push origin ${{ inputs.tag_prefix }}${{ steps.semver.outputs.new_version }}
+          git push origin ${{ inputs.tag_prefix }}${{ steps.version.outputs.new_version }}
 
       - name: NuGet Login (OIDC → temp API key)
         if: >
@@ -106,7 +167,7 @@ runs:
           github.ref == 'refs/heads/dev'
         shell: bash
         run: >
-          nuget push **/${{ inputs.package_id }}.${{ steps.semver.outputs.new_version }}.symbols.nupkg
+          nuget push **/${{ inputs.package_id }}.${{ steps.version.outputs.new_version }}.symbols.nupkg
           -ApiKey ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
           -Source https://api.nuget.org/v3/index.json
           -SkipDuplicate

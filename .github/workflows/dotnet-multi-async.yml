@@ -87,18 +87,20 @@ jobs:
             breaking_doc:
               - 'docs/BREAKING.md'
 
+  # Gate only: restore + test (implicit build) + Sonar. Release SemVer build lives in pack composite.
   build:
     name: Build and test
     permissions:
       contents: read
     needs: changes
     runs-on: ubuntu-22.04 # ubuntu-latest
-    # Corridor for pack jobs: inject siblings into nuspec after update-nuspec (not needed for restore/build).
+    # Corridor + version_floor for pack jobs (inject / SemVer floor). No binary artifact — pack builds from source.
     outputs:
       sibling_corridor: ${{ steps.local_feed.outputs.corridor }}
+      # Pack SemVer floor = GitVersion MajorMinorPatch (per-package bump must be >= this).
+      version_floor: ${{ steps.gitversion.outputs.majorMinorPatch }}
     env:
       QUALITY_GATE_WAIT: ${{ github.event_name == 'pull_request' }}
-      ASSEMBLY_DESCRIPTION: 'Cross.EventBus integration-event bus for .NET. Facade plus RabbitMQ and Azure transports. See nuget.org/packages/Cross.EventBus'
     steps:
       - uses: actions/checkout@v5
         with:
@@ -128,6 +130,7 @@ jobs:
           versionSpec: 6.8.2
 
       - name: Determine Version
+        id: gitversion
         uses: gittools/actions/gitversion/execute@v4.7.0
         # defaults to configFilePath: GitVersion.yml (useConfigFile removed in v3+/v4)
 
@@ -169,31 +172,14 @@ jobs:
           echo "corridor=${corridor}" >> "$GITHUB_OUTPUT"
 
       # ProjectReference graph — no local artifacts/nuget bootstrap required.
+      # No separate Build step: test compiles as needed; pack composite builds each package with release SemVer.
       - name: Restore dependencies
         run: dotnet restore
-
-      - name: Build
-        # | + \ : same indent; run: > with deeper -p: lines keeps newlines → bash 127 on -p:…
-        run: |
-          dotnet build "$SOLUTION" -c "$BUILD_CONFIG" --no-restore \
-            -p:Configuration="$BUILD_CONFIG" \
-            -p:Version="${GitVersion_SemVer}" \
-            -p:AssemblyVersion="${GitVersion_AssemblySemVer}" \
-            -p:FileVersion="${GitVersion_AssemblySemFileVer}" \
-            -p:InformationalVersion="${GitVersion_InformationalVersion}" \
-            -p:Company="Denis Peshkov" \
-            -p:Product="Cross.EventBus" \
-            -p:Description="$ASSEMBLY_DESCRIPTION" \
-            -p:RepositoryUrl="https://github.com/denis-peshkov/Cross.EventBus.git" \
-            -p:RepositoryType=git \
-            -p:CLSCompliant=true \
-            -p:NeutralLanguage=en
 
       - name: Run tests
         run: |
           dotnet test -c "$BUILD_CONFIG" \
             --no-restore \
-            --no-build \
             --verbosity normal \
             --collect:"XPlat Code Coverage" \
             --results-directory ./TestResults \
@@ -214,15 +200,6 @@ jobs:
             -Dsonar.verbose=true
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-
-      # Pack jobs re-run update-nuspec + sibling inject on the runner; artifact only needs binaries (+ nuspec as baseline).
-      - uses: actions/upload-artifact@v4
-        with:
-          name: build-binaries
-          path: |
-            **/bin/Release/**
-            **/config.nuspec
-          if-no-files-found: error
 
   # ---- Contract BREAKING → major (all five) ----
   publish-cb-contract:
@@ -247,8 +224,8 @@ jobs:
           nuspec: Cross.EventBus.Contract/config.nuspec
           tag_prefix: Cross.EventBus.Contract/v
           bump: major
-          artifact_name: build-binaries
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+          version_floor: ${{ needs.build.outputs.version_floor }}
 
   publish-cb-eventbus:
     name: BREAKING Contract → major EventBus
@@ -272,8 +249,8 @@ jobs:
           nuspec: Cross.EventBus/config.nuspec
           tag_prefix: Cross.EventBus/v
           bump: major
-          artifact_name: build-binaries
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+          version_floor: ${{ needs.build.outputs.version_floor }}
 
   publish-cb-rabbit:
     name: BREAKING Contract → major RabbitMQ
@@ -297,8 +274,8 @@ jobs:
           nuspec: Cross.EventBus.Providers.RabbitMQ/config.nuspec
           tag_prefix: Cross.EventBus.Providers.RabbitMQ/v
           bump: major
-          artifact_name: build-binaries
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+          version_floor: ${{ needs.build.outputs.version_floor }}
 
   publish-cb-azure:
     name: BREAKING Contract → major Azure
@@ -322,8 +299,8 @@ jobs:
           nuspec: Cross.EventBus.Providers.AzureServiceBus/config.nuspec
           tag_prefix: Cross.EventBus.Providers.AzureServiceBus/v
           bump: major
-          artifact_name: build-binaries
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+          version_floor: ${{ needs.build.outputs.version_floor }}
 
   publish-cb-iel:
     name: BREAKING Contract → major IEL
@@ -347,8 +324,8 @@ jobs:
           nuspec: Cross.EventBus.IntegrationEventLog/config.nuspec
           tag_prefix: Cross.EventBus.IntegrationEventLog/v
           bump: major
-          artifact_name: build-binaries
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+          version_floor: ${{ needs.build.outputs.version_floor }}
 
   # ---- EventBus BREAKING (no Contract) → EventBus + leaves: minor +1 ----
   publish-eb-eventbus:
@@ -373,8 +350,8 @@ jobs:
           nuspec: Cross.EventBus/config.nuspec
           tag_prefix: Cross.EventBus/v
           bump: minor
-          artifact_name: build-binaries
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+          version_floor: ${{ needs.build.outputs.version_floor }}
 
   publish-eb-rabbit:
     name: BREAKING EventBus → minor RabbitMQ
@@ -398,8 +375,8 @@ jobs:
           nuspec: Cross.EventBus.Providers.RabbitMQ/config.nuspec
           tag_prefix: Cross.EventBus.Providers.RabbitMQ/v
           bump: minor
-          artifact_name: build-binaries
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+          version_floor: ${{ needs.build.outputs.version_floor }}
 
   publish-eb-azure:
     name: BREAKING EventBus → minor Azure
@@ -423,8 +400,8 @@ jobs:
           nuspec: Cross.EventBus.Providers.AzureServiceBus/config.nuspec
           tag_prefix: Cross.EventBus.Providers.AzureServiceBus/v
           bump: minor
-          artifact_name: build-binaries
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+          version_floor: ${{ needs.build.outputs.version_floor }}
 
   publish-eb-iel:
     name: BREAKING EventBus → minor IEL
@@ -448,8 +425,8 @@ jobs:
           nuspec: Cross.EventBus.IntegrationEventLog/config.nuspec
           tag_prefix: Cross.EventBus.IntegrationEventLog/v
           bump: minor
-          artifact_name: build-binaries
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+          version_floor: ${{ needs.build.outputs.version_floor }}
 
   # ---- Leaves (path changed): patch; excluded when contract/eventbus breaking ----
   # breaking_leaf (BREAKING.md without Contract/EventBus paths) → also patch on that leaf.
@@ -477,8 +454,8 @@ jobs:
           nuspec: Cross.EventBus.Providers.RabbitMQ/config.nuspec
           tag_prefix: Cross.EventBus.Providers.RabbitMQ/v
           bump: patch
-          artifact_name: build-binaries
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+          version_floor: ${{ needs.build.outputs.version_floor }}
 
   publish-azure:
     name: Publish Azure (leaf)
@@ -504,8 +481,8 @@ jobs:
           nuspec: Cross.EventBus.Providers.AzureServiceBus/config.nuspec
           tag_prefix: Cross.EventBus.Providers.AzureServiceBus/v
           bump: patch
-          artifact_name: build-binaries
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+          version_floor: ${{ needs.build.outputs.version_floor }}
 
   publish-iel:
     name: Publish IEL (leaf)
@@ -531,8 +508,8 @@ jobs:
           nuspec: Cross.EventBus.IntegrationEventLog/config.nuspec
           tag_prefix: Cross.EventBus.IntegrationEventLog/v
           bump: patch
-          artifact_name: build-binaries
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+          version_floor: ${{ needs.build.outputs.version_floor }}
 
   # ---- Non-breaking Contract / EventBus only ----
   publish-contract-patch:
@@ -558,8 +535,8 @@ jobs:
           nuspec: Cross.EventBus.Contract/config.nuspec
           tag_prefix: Cross.EventBus.Contract/v
           bump: patch
-          artifact_name: build-binaries
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+          version_floor: ${{ needs.build.outputs.version_floor }}
 
   publish-eventbus-patch:
     name: Publish EventBus (patch)
@@ -585,5 +562,5 @@ jobs:
           nuspec: Cross.EventBus/config.nuspec
           tag_prefix: Cross.EventBus/v
           bump: patch
-          artifact_name: build-binaries
           sibling_corridor: ${{ needs.build.outputs.sibling_corridor }}
+          version_floor: ${{ needs.build.outputs.version_floor }}

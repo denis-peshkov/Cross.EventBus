@@ -5,6 +5,12 @@ alwaysApply: true
 
 # EventBus multi-async versioning (канон)
 
+## SemVer source (GitVersion + per-package)
+
+- Job **Test**: restore + `dotnet test` (сам соберёт) + Sonar; отдаёт `version_floor` = GitVersion `MajorMinorPatch` и sibling corridor. Отдельного solution Build и binary artifact нет.
+- **Pack composite**: floor → per-package bump по тегам `PackageId/v*` (tier major/minor/patch ниже), итог **≥ floor**; нет тегов → **ровно floor**; затем `dotnet build` пакета с этой SemVer → `nuget pack` / tag / push.
+- Репо-тег `v*` multi-async **не** создаёт (только per-package tags).
+
 ## Sibling dependencies
 
 - Между пакетами `Cross.EventBus*` в solution — **только** `ProjectReference` (локально и в CI build/test).
