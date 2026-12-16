@@ -266,11 +266,6 @@ public class RabbitMqEventBus : IEventBusTransport, IDisposable
         var basicConsumer = (AsyncEventingBasicConsumer)sender;
         try
         {
-            if (message.ToLowerInvariant().Contains("throw-fake-exception"))
-            {
-                throw new InvalidOperationException($"Fake exception requested: {message}");
-            }
-
             // ProcessEventAsync awaits batch EnqueueAsync until flush+Handle completes — ack only after that succeeds.
             await ProcessEventAsync(eventName, message).ConfigureAwait(false);
             basicConsumer.Model.BasicAck(eventArgs.DeliveryTag, false);

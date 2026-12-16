@@ -27,7 +27,7 @@
 ⬜ Singleton facade resolves enrichers / `IHeadersContextAccessor` from root — validate Cross.Headers lifetime; if scoped, resolve per publish scope.
 
 ### H7. RabbitMQ publish / consume reliability
-⬜ Production `throw-fake-exception` sentinel; `PublishAsync` success vs unroutable; health check must use app credentials; typed/batch `_endpointNames` + consume start races.
+⬜ `PublishAsync` success vs unroutable; health check must use app credentials; typed/batch `_endpointNames` + consume start races.
 
 ### H8. IntegrationEventLog recovery / discovery
 ⬜ Event-type discovery by `IntegrationEvent` suffix misses valid subclasses; `ResilientTransaction` replay after partial saves; `PublishingFailed` must be recoverable for retry.
@@ -90,6 +90,7 @@
 
 | # | Суть |
 |---|---|
+| ✅ H7.1 Rabbit remove throw-fake-exception | Dropped production payload sentinel; nack path covered via throwing handler test |
 | ✅ #M10 ASB broker test seam | `IAzureServiceBusBroker` + processor façade; Publish/Subscribe unit tests assert Send/topology/StartProcessing (full type.Name) |
 | ✅ #M6 KebabCase duplicate separators | Do not append `-` on uppercase when the last emitted char is already a separator |
 | ✅ #L1 IntegrationEvent XML remarks | Public `IntegrationEvent` remarks translated to English (`summary` + past-tense / cross-service side effects) |

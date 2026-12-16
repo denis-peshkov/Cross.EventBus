@@ -206,11 +206,24 @@ public class RabbitMqEventBusTests
 
     [Test]
     [Category(TestCategory.UNIT)]
-    public async Task ConsumerReceived_ShouldNack_WhenFakeExceptionRequested()
+    public async Task ConsumerReceived_ShouldNack_WhenHandlerThrows()
     {
-        await _bus.SubscribeAsync<TestIntegrationEvent, TestIntegrationEventHandler>();
+        var services = new ServiceCollection();
+        services.AddSingleton<ThrowingHandler>();
+        await using var provider = services.BuildServiceProvider();
+
+        var bus = new RabbitMqEventBus(
+            _connection.Object,
+            _logger.Object,
+            provider.GetRequiredService<IServiceScopeFactory>(),
+            _subsManager,
+            serviceName: "orders",
+            retryCount: 0);
+        await bus.SubscribeAsync<TestIntegrationEvent, ThrowingHandler>();
+
         var consumer = new AsyncEventingBasicConsumer(_channel.Object);
-        var body = System.Text.Encoding.UTF8.GetBytes("throw-fake-exception");
+        var json = System.Text.Json.JsonSerializer.Serialize(new TestIntegrationEvent());
+        var body = System.Text.Encoding.UTF8.GetBytes(json);
         var args = new BasicDeliverEventArgs(
             consumerTag: "ctag",
             deliveryTag: 42,
@@ -220,10 +233,11 @@ public class RabbitMqEventBusTests
             properties: _properties.Object,
             body: body);
 
-        await InvokeConsumerReceived(consumer, args);
+        await InvokeConsumerReceived(bus, consumer, args);
 
         _channel.Verify(x => x.BasicAck(42, false), Times.Never);
         _channel.Verify(x => x.BasicNack(42, false, true), Times.Once);
+        bus.Dispose();
     }
 
     [Test]
@@ -265,12 +279,12 @@ public class RabbitMqEventBusTests
         return (Task)method!.Invoke(_bus, new object[] { eventName, message })!;
     }
 
-    private Task InvokeConsumerReceived(object sender, BasicDeliverEventArgs args)
+    private static Task InvokeConsumerReceived(RabbitMqEventBus bus, object sender, BasicDeliverEventArgs args)
     {
         var method = typeof(RabbitMqEventBus).GetMethod(
             "Consumer_Received",
             System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-        return (Task)method!.Invoke(_bus, new object[] { sender, args })!;
+        return (Task)method!.Invoke(bus, new object[] { sender, args })!;
     }
 
     private sealed class TestDynamicHandler : IDynamicIntegrationEventHandler
@@ -288,5 +302,11 @@ public class RabbitMqEventBusTests
     {
         public void Handle(IntegrationEvent integrationEvent)
             => throw new InvalidOperationException("behavior failed");
+    }
+
+    private sealed class ThrowingHandler : IIntegrationEventHandler<TestIntegrationEvent>
+    {
+        public Task Handle(TestIntegrationEvent ev)
+            => throw new InvalidOperationException("handler-failed");
     }
 }
