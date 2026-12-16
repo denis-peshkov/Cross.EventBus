@@ -4,7 +4,7 @@
 [![NugetDownloads](https://img.shields.io/nuget/dt/Cross.EventBus.svg)](https://nuget.org/packages/Cross.EventBus/)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=Cross.EventBus&metric=coverage)](https://sonarcloud.io/summary/new_code?id=Cross.EventBus)
 [![issues](https://img.shields.io/github/issues/denis-peshkov/Cross.EventBus)](https://github.com/denis-peshkov/Cross.EventBus/issues)
-[![.NET PR](https://github.com/denis-peshkov/Cross.EventBus/actions/workflows/dotnet.yml/badge.svg?event=pull_request)](https://github.com/denis-peshkov/Cross.EventBus/actions/workflows/dotnet.yml)
+[![.NET PR](https://github.com/denis-peshkov/Cross.EventBus/actions/workflows/dotnet-multi-async.yml/badge.svg?event=pull_request)](https://github.com/denis-peshkov/Cross.EventBus/actions/workflows/dotnet-multi-async.yml)
 
 ![Size](https://img.shields.io/github/repo-size/denis-peshkov/Cross.EventBus)
 [![GitHub contributors](https://img.shields.io/github/contributors/denis-peshkov/Cross.EventBus)](https://github.com/denis-peshkov/Cross.EventBus/contributors)

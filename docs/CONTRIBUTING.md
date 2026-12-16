@@ -6,7 +6,7 @@ Thank you for your interest in the project.
 
 - [Report an issue](https://github.com/denis-peshkov/Cross.EventBus/issues/new/choose)
 - [Open PRs](https://github.com/denis-peshkov/Cross.EventBus/pulls)
-- [CI (.NET)](https://github.com/denis-peshkov/Cross.EventBus/actions/workflows/dotnet.yml)
+- [CI (.NET multi-async)](https://github.com/denis-peshkov/Cross.EventBus/actions/workflows/dotnet-multi-async.yml)
 - [CI (back-merge master → dev)](https://github.com/denis-peshkov/Cross.EventBus/actions/workflows/backmerge-master-to-dev.yml)
 - [Branch policy](https://github.com/denis-peshkov/Cross.EventBus/actions/workflows/branch-policy.yml)
 - [Breaking gate](https://github.com/denis-peshkov/Cross.EventBus/actions/workflows/breaking-gate.yml)
@@ -83,7 +83,7 @@ Do not mix refactoring, formatting untouched files, and a feature in one PR. Dri
 - `Cross.EventBus.IntegrationEventLog/` — outbox;
 - matching `*.Tests/` projects;
 - `README.md`, `docs/CHANGELOG.md`, `docs/BREAKING.md`, each package `config.nuspec`;
-- CI: `.github/workflows/dotnet.yml`, `branch-policy.yml`, `breaking-gate.yml`, `triage.yml`, `backmerge-master-to-dev.yml`.
+- CI: `.github/workflows/dotnet-multi-async.yml`, `branch-policy.yml`, `breaking-gate.yml`, `triage.yml`, `backmerge-master-to-dev.yml`.
 
 ### Out of scope (without maintainer discussion)
 
