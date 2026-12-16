@@ -42,6 +42,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Cross.DependencyInjection" Version="8.0.0" />
     <PackageReference Include="Cross.Headers" Version="2.0.1" />
 
     <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="$(MicrosoftExtConfigurationAbstractionsVersion)" />

@@ -12,6 +12,7 @@ global using Cross.EventBus.Integrations;
 global using Cross.EventBus.Services;
 global using Cross.EventBus.Tests.Common;
 global using Cross.EventBus.Tests.Events;
+global using Cross.DependencyInjection;
 global using Cross.Headers;
 global using Cross.Headers.Enums;
 global using FluentAssertions;

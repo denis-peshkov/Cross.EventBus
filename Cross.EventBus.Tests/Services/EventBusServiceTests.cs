@@ -14,6 +14,7 @@ public class EventBusServiceTests
 
         var services = new ServiceCollection();
         services.AddLogging();
+        services.AddSingleton<IScopeServiceProviderAccessor, ScopeServiceProviderAccessor>();
         services.AddSingleton<IIntegrationEventEnricher>(new TestIntegrationEventEnricher());
         _serviceProvider = services.BuildServiceProvider();
 
@@ -22,6 +23,9 @@ public class EventBusServiceTests
             _serviceProvider.GetRequiredService<ILoggerFactory>(),
             _serviceProvider);
     }
+
+    private IDisposable EnterAmbientScope()
+        => new ScopeServiceProviderAccessorContext(_serviceProvider);
 
     [TearDown]
     public async Task TearDown()
@@ -35,10 +39,54 @@ public class EventBusServiceTests
     {
         var integrationEvent = new TestQueueIntegrationEvent();
 
-        await _eventBusService.PublishAsync(integrationEvent);
+        using (EnterAmbientScope())
+        {
+            await _eventBusService.PublishAsync(integrationEvent);
+        }
 
         integrationEvent.Metadata.Should().ContainKey("enriched");
         _transportMock.Verify(x => x.PublishAsync(integrationEvent), Times.Once);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task PublishAsync_ShouldResolveScopedEnricherDependency_ViaAmbientScope()
+    {
+        var transport = new Mock<IEventBusTransport>();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IScopeServiceProviderAccessor, ScopeServiceProviderAccessor>();
+        services.AddScoped<ScopedEnrichmentMarker>();
+        services.AddTransient<IIntegrationEventEnricher, ScopedDependentEnricher>();
+        await using var provider = services.BuildServiceProvider();
+
+        var bus = new EventBusService(
+            transport.Object,
+            provider.GetRequiredService<ILoggerFactory>(),
+            provider);
+
+        var integrationEvent = new TestQueueIntegrationEvent();
+        using (var scope = provider.CreateScope())
+        using (new ScopeServiceProviderAccessorContext(scope.ServiceProvider))
+        {
+            await bus.PublishAsync(integrationEvent);
+        }
+
+        integrationEvent.Metadata.Should().ContainKey("scoped-marker");
+        transport.Verify(x => x.PublishAsync(integrationEvent), Times.Once);
+    }
+
+    [Test]
+    [Category(TestCategory.UNIT)]
+    public async Task PublishAsync_ShouldThrow_WhenNoHttpAndNoAmbientScope()
+    {
+        var integrationEvent = new TestQueueIntegrationEvent();
+
+        Func<Task> act = () => _eventBusService.PublishAsync(integrationEvent);
+
+        await act.Should()
+            .ThrowAsync<InvalidOperationException>()
+            .WithMessage("*ScopeServiceProviderAccessorContext*");
     }
 
     [Test]
@@ -50,9 +98,12 @@ public class EventBusServiceTests
             .Setup(x => x.PublishAsync(It.IsAny<IntegrationEvent>()))
             .ThrowsAsync(new InvalidOperationException("publish failed"));
 
-        Func<Task> act = () => _eventBusService.PublishAsync(integrationEvent);
+        using (EnterAmbientScope())
+        {
+            Func<Task> act = () => _eventBusService.PublishAsync(integrationEvent);
 
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("publish failed");
+            await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("publish failed");
+        }
     }
 
     [Test]
@@ -141,6 +192,26 @@ public class EventBusServiceTests
         public void Enrich(IntegrationEvent integrationEvent)
         {
             integrationEvent.Metadata["enriched"] = "true";
+        }
+    }
+
+    private sealed class ScopedEnrichmentMarker
+    {
+        public string Value { get; } = "from-scope";
+    }
+
+    private sealed class ScopedDependentEnricher : IIntegrationEventEnricher
+    {
+        private readonly ScopedEnrichmentMarker _marker;
+
+        public ScopedDependentEnricher(ScopedEnrichmentMarker marker)
+        {
+            _marker = marker;
+        }
+
+        public void Enrich(IntegrationEvent integrationEvent)
+        {
+            integrationEvent.Metadata["scoped-marker"] = _marker.Value;
         }
     }
 

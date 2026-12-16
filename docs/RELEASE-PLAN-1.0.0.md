@@ -8,10 +8,10 @@
 >
 > **Предыдущий план:** —
 >
-> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H5 M6 L0.
+> Дельта: `origin/master...HEAD` — **30** коммита · **235** файлов · **+18652 / −0**. Open: C0 H4 M6 L0.
 
 **CodeRabbit:**
-- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H5 M6 L0.
+- `2026-12-15` · logs `.cursor/skills/coderabbit/.cache/cr-dev-vs-origin-master-{contract,eventbus,rabbitmq,azureservicebus,integrationeventlog,meta}-20261215-152806.jsonl` · dirs leaf=lib+deps+tests (без соседних leaf) · ~63 raw / ~41 clustered findings (0 Critical, 53 Major→H, 9 Minor→M, 1 Trivial→L; WebSocket drops на части dep/test прогонов) → Open: C0 H4 M6 L0.
 
 **PR:** [#1](https://github.com/denis-peshkov/Cross.EventBus/pull/1) (`merge dev into master`).
 
@@ -22,9 +22,6 @@
 ---
 
 ## Высокий (логика / licensing / auth model)
-
-### H5. EventBusService singleton vs scoped enrichers/headers
-⬜ Singleton facade resolves enrichers / `IHeadersContextAccessor` from root — validate Cross.Headers lifetime; if scoped, resolve per publish scope.
 
 ### H8. IntegrationEventLog recovery / discovery
 ⬜ Event-type discovery by `IntegrationEvent` suffix misses valid subclasses; `ResilientTransaction` replay after partial saves; `PublishingFailed` must be recoverable for retry.
@@ -83,6 +80,7 @@
 - Topology на **consumer** (первый `Subscribe*`): ASB topic+subscription+subject rule; Rabbit exchange+queue+bind. Отдельного provision job в библиотеке нет.
 - ASB `PublishAsync` **не** создаёт topic (в отличие от Rabbit `ExchangeDeclare` на publish): у publisher часто только Send, не manage; topic без subscription всё равно дропает сообщение; topology уже поднимает Subscribe / внешний IaC. Опциональный ensure-on-publish / admin «некуда» — не паритет с Rabbit `BasicReturn`, только явный opt-in позже.
 - Rabbit (`mandatory` + `BasicReturn` + confirms → throw): страховка unroutable; у ASB эквивалента на `Send` нет — silent drop на стороне брокера без сигнала publisher’у.
+- #H5 Publish enrich: HTTP `RequestServices` или ambient `IScopeServiceProviderAccessor` (consume уже ставит `ScopeServiceProviderAccessorContext`); без этого — throw, не пустой `CreateScope`. Worker/job без HTTP обязан обернуть publish в тот же ambient context.
 
 ---
 
@@ -90,6 +88,7 @@
 
 | # | Суть |
 |---|---|
+| ✅ #H5 EventBusService enrich scope | Publish enrichers from HTTP `RequestServices` or ambient `IScopeServiceProviderAccessor` (consume/worker); never empty `CreateScope` — throw if neither |
 | ✅ #H7.4 ASB subscribe sync | `SemaphoreSlim` around subscribe/unsubscribe/dispose; endpoint override first-wins; StartProcessing only on first handler (align Rabbit H7.4) |
 | ✅ #H7.4 Rabbit consume start / endpoint races | `SemaphoreSlim` (as ASB) around subscribe topology; BasicConsume only on first handler; endpoint first-wins; close channel on event removed |
 | ✅ #H7.3 Rabbit health check credentials | Health check amqp URI uses same host/user/password as `ConnectionFactory` (escaped); not host-only guest probe |
@@ -140,6 +139,5 @@
 
 ## Приоритет фиксов
 
-1. **H5** EventBusService / headers DI lifetime.
-2. **H8–H11**, затем **M3–M9**, **L** (H7 closed).
-3. Product backlog вне дельты → [`TO-DO.md`](TO-DO.md).
+1. **H8–H11**, затем **M3–M9**.
+2. Product backlog вне дельты → [`TO-DO.md`](TO-DO.md).

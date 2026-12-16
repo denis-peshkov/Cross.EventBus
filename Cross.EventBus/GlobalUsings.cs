@@ -12,6 +12,7 @@ global using Cross.EventBus.Contract.Formatters;
 global using Cross.EventBus.Contract.Integrations;
 global using Cross.EventBus.Extensions;
 global using Cross.EventBus.Integrations;
+global using Cross.DependencyInjection;
 global using Cross.EventBus.Services;
 global using Cross.Headers;
 global using Cross.Headers.Enums;

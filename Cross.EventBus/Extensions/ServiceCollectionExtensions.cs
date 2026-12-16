@@ -85,6 +85,7 @@ public static class ServiceCollectionExtensions
 
     private static void RegisterFacade(IServiceCollection services)
     {
+        services.TryAddSingleton<IScopeServiceProviderAccessor, ScopeServiceProviderAccessor>();
         services.TryAddTransient<IIntegrationEventEnricher, HeadersContextEventEnricher>();
         services.TryAddTransient<IIntegrationEventHandlerBehavior, HeadersContextEventHandlerBehavior>();
         services.TryAddSingleton<IEventBus, EventBusService>();

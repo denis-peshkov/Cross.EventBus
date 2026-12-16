@@ -71,10 +71,38 @@ public class EventBusService : IEventBus
 
     protected void EnrichEvent(IntegrationEvent integrationEvent)
     {
-        var enrichers = ServiceProvider.GetServices<IIntegrationEventEnricher>();
-        foreach (var enricher in enrichers)
+        // Singleton facade must not resolve scoped enrichers/headers from the root provider,
+        // and must not invent an empty scope (that would silently drop request/consume headers).
+        var provider = ResolveEnrichmentServiceProvider();
+        foreach (var enricher in provider.GetServices<IIntegrationEventEnricher>())
         {
             enricher.Enrich(integrationEvent);
         }
+    }
+
+    /// <summary>
+    /// 1) HTTP <c>RequestServices</c> (middleware-filled headers);
+    /// 2) ambient <see cref="IScopeServiceProviderAccessor"/> (consume / worker scope via
+    /// <see cref="ScopeServiceProviderAccessorContext"/>);
+    /// otherwise fail — never <c>CreateScope()</c> with an empty <c>IHeadersContextAccessor</c>.
+    /// </summary>
+    private IServiceProvider ResolveEnrichmentServiceProvider()
+    {
+        if (ServiceProvider.GetService(typeof(Microsoft.AspNetCore.Http.IHttpContextAccessor))
+                is Microsoft.AspNetCore.Http.IHttpContextAccessor httpContextAccessor
+            && httpContextAccessor.HttpContext?.RequestServices is { } requestServices)
+        {
+            return requestServices;
+        }
+
+        var ambient = ServiceProvider.GetService<IScopeServiceProviderAccessor>()?.ServiceProvider;
+        if (ambient != null)
+        {
+            return ambient;
+        }
+
+        throw new InvalidOperationException(
+            "Cannot enrich integration events outside a DI scope. Publish from an HTTP request, " +
+            "or wrap the call with ScopeServiceProviderAccessorContext (same ambient scope consume handlers use).");
     }
 }
