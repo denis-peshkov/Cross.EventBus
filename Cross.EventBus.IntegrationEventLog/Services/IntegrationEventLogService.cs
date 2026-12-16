@@ -29,13 +29,19 @@ public class IntegrationEventLogService : IIntegrationEventLogService, IAsyncDis
             .ConfigureAwait(false);
         if (result.Any())
         {
-            var eventTypes = AppDomain.CurrentDomain
-                .GetAssemblies()
-                .SelectMany(x => x.GetTypes().Where(y => y.Name.EndsWith(nameof(IntegrationEvent))))
-                .ToList();
             return result
                 .OrderBy(o => o.CreatedAt)
-                .Select(e => e.DeserializeJsonContent(eventTypes.Find(t => t.Name == e.EventTypeShortName)));
+                .Select(e =>
+                {
+                    var eventType = IntegrationEventTypeResolver.Resolve(e.EventTypeName, e.EventTypeShortName);
+                    if (eventType == null)
+                    {
+                        throw new InvalidOperationException(
+                            $"Cannot resolve integration event type '{e.EventTypeName}' for outbox entry {e.Id}.");
+                    }
+
+                    return e.DeserializeJsonContent(eventType);
+                });
         }
 
         return Enumerable.Empty<IntegrationEventLogEntryEntity>();
