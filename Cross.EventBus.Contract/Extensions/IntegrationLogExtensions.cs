@@ -5,7 +5,7 @@ public static class IntegrationLogExtensions
     private static int MaxSizeInBytes => 200 * 1024;
 
     /// <summary>Sentinel when payload size cannot be computed; full event body is omitted from the log context.</summary>
-    internal const int UnknownSize = -1;
+    private static int UnknownSize => -1;
 
     public static void IntegrationLogTrace(this ILogger logger, IntegrationEvent ev, [StringSyntax("CompositeFormat"), NotNull] string? message, params object?[] args)
     {
